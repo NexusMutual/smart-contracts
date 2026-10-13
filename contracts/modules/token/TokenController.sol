@@ -63,9 +63,10 @@ contract TokenController is ITokenController, ITokenControllerErrors, RegistryAw
     return StakingPoolLibrary.getAddress(stakingPoolFactory, poolId);
   }
 
-  /// @dev Changes the operator address.
+  /// @dev Sets the NXM token operator. Reverts if `_newOperator` is the zero address.
   /// @param _newOperator The new address of the operator.
   function changeOperator(address _newOperator) public override onlyContracts(C_GOVERNOR) {
+    require(_newOperator != address(0), InvalidNewOperatorAddress());
     token.changeOperator(_newOperator);
   }
 

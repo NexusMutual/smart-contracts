@@ -1,3 +1,4 @@
+const { ethers } = require('hardhat');
 const { expect } = require('chai');
 const { loadFixture } = require('@nomicfoundation/hardhat-network-helpers');
 const setup = require('./setup');
@@ -11,6 +12,17 @@ describe('changeOperator', function () {
     await expect(tokenController.connect(member).changeOperator(member.address)).to.be.revertedWithCustomError(
       tokenController,
       'Unauthorized',
+    );
+  });
+
+  it('reverts if new operator is the zero address', async function () {
+    const fixture = await loadFixture(setup);
+    const { tokenController } = fixture.contracts;
+    const [governor] = fixture.accounts.governor;
+
+    await expect(tokenController.connect(governor).changeOperator(ethers.ZeroAddress)).to.be.revertedWithCustomError(
+      tokenController,
+      'InvalidNewOperatorAddress',
     );
   });
 

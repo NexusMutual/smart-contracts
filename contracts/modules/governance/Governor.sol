@@ -3,13 +3,14 @@
 pragma solidity ^0.8.28;
 
 import "../../abstract/Multicall.sol";
+import "../../abstract/ReentrancyGuard.sol";
 import "../../abstract/RegistryAware.sol";
 import "../../interfaces/IGovernor.sol";
 import "../../interfaces/IRegistry.sol";
 import "../../interfaces/ITokenController.sol";
 import "../../libraries/SafeUintCast.sol";
 
-contract Governor is IGovernor, RegistryAware, Multicall {
+contract Governor is IGovernor, RegistryAware, ReentrancyGuard, Multicall {
   using SafeUintCast for uint;
 
   /* ========== storage ========== */
@@ -209,7 +210,7 @@ contract Governor is IGovernor, RegistryAware, Multicall {
     }
   }
 
-  function execute(uint proposalId) external payable {
+  function execute(uint proposalId) external payable nonReentrant {
 
     Proposal memory proposal = proposals[proposalId];
     require(proposal.proposedAt > 0, ProposalNotFound());
@@ -232,14 +233,13 @@ contract Governor is IGovernor, RegistryAware, Multicall {
       require(totalVotes >= quorum, VoteQuorumNotMet());
     }
 
+    proposals[proposalId].status = ProposalStatus.Executed;
+
     Transaction[] memory txs = transactions[proposalId];
 
     for (uint i = 0; i < txs.length; i++) {
       _performCall(txs[i].target, txs[i].value, txs[i].data, i);
     }
-
-    proposal.status = ProposalStatus.Executed;
-    proposals[proposalId] = proposal;
 
     emit ProposalExecuted(proposalId);
   }

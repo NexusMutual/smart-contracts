@@ -304,6 +304,7 @@ contract Registry is IRegistry, EIP712 {
     require(isValidContractIndex(index), InvalidContractIndex());
     require(contractAddress != address(0), InvalidContractAddress());
     require(contracts[index].addr == address(0), ContractAlreadyExists());
+    require(contractIndexes[contractAddress] == 0, ContractAlreadyExists());
     require(!isProxy || UpgradeableProxy(payable(contractAddress)).proxyOwner() == address(this), NotProxyOwner());
 
     contracts[index] = Contract({addr: contractAddress, isProxy: isProxy});

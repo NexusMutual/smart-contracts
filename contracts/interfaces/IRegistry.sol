@@ -94,6 +94,7 @@ interface IRegistry {
 
   error NotMember();
   error AlreadyMember();
+  error InvalidAddress();
   error AddressAlreadyUsedForJoining();
   error InvalidJoinFee();
   error InvalidSignature();

@@ -156,9 +156,11 @@ contract Registry is IRegistry, EIP712 {
   }
 
   function _switch(address from, address to, bool includeNxmTokens) internal {
+
     uint memberId = memberIds[from];
     require(memberId != 0, NotMember());
     require(memberIds[to] == 0, AlreadyMember());
+    require(to != address(0), InvalidAddress());
 
     delete memberIds[from];
     memberIds[to] = memberId;

@@ -125,7 +125,10 @@ contract Registry is IRegistry, EIP712 {
     require(wasAddressUsedForJoining[member] == false, AddressAlreadyUsedForJoining());
     require(msg.value == JOIN_FEE, InvalidJoinFee());
 
-    (bool success, ) = payable(contracts[C_POOL].addr).call{value: JOIN_FEE}("");
+    address pool = contracts[C_POOL].addr;
+    require(pool.code.length != 0, ContractDoesNotExist());
+
+    (bool success, ) = payable(pool).call{value: JOIN_FEE}("");
     require(success, FeeTransferFailed());
 
     bytes memory message = abi.encode(JOIN_TYPEHASH, member);

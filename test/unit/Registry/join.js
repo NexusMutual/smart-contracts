@@ -49,6 +49,25 @@ describe('join', () => {
     expect(finalBalance).to.equal(expectedBalance);
   });
 
+  it('should revert if the pool contract does not exist', async () => {
+    const { registry, governor, kycAuth, alice } = await loadFixture(setup);
+    await registry.connect(governor).removeContract(ContractIndexes.C_POOL);
+
+    const signature = await signJoinMessage(kycAuth, alice, registry);
+    await expect(registry.connect(alice).join(alice, signature, { value: JOINING_FEE })) //
+      .to.be.revertedWithCustomError(registry, 'ContractDoesNotExist');
+  });
+
+  it('should revert if the pool address has no code', async () => {
+    const { registry, governor, kycAuth, alice, bob: EOA } = await loadFixture(setup);
+    await registry.connect(governor).removeContract(ContractIndexes.C_POOL);
+    await registry.connect(governor).addContract(ContractIndexes.C_POOL, EOA, false);
+
+    const signature = await signJoinMessage(kycAuth, alice, registry);
+    await expect(registry.connect(alice).join(alice, signature, { value: JOINING_FEE })) //
+      .to.be.revertedWithCustomError(registry, 'ContractDoesNotExist');
+  });
+
   it('should revert if the user is already a member', async () => {
     const { registry, kycAuth, alice } = await loadFixture(setup);
 

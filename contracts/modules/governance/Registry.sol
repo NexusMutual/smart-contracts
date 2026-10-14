@@ -319,6 +319,9 @@ contract Registry is IRegistry, EIP712 {
   }
 
   function removeContract(uint index) external onlyGovernor {
+
+    require(index != C_GOVERNOR, InvalidContractIndex());
+
     Contract memory _contract = contracts[index];
     require(_contract.addr != address(0), ContractDoesNotExist());
 

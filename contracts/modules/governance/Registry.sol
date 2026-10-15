@@ -294,6 +294,7 @@ contract Registry is IRegistry, EIP712 {
     Contract memory _contract = contracts[index];
     require(_contract.addr != address(0), ContractDoesNotExist());
     require(_contract.isProxy, ContractIsNotProxy());
+    require(implementation.code.length != 0, InvalidContractAddress());
 
     UpgradeableProxy proxy = UpgradeableProxy(payable(_contract.addr));
     proxy.upgradeTo(implementation);

@@ -639,12 +639,17 @@ contract Cover is ICover, EIP712, RegistryAware, ReentrancyGuard, Multicall {
       _poolAllocations[coverId][i] = allocation;
     }
 
+    uint expiration = cover.start + cover.period;
+
+    // after expiration an edit, expireCover or the bucket rollover removes the amount
+    uint removedCoverAmount = block.timestamp < expiration ? payoutAmountInAsset : 0;
+
     _updateTotalActiveCoverAmount(
       cover.coverAsset,
       0, // new cover amount
       0, // new cover expiration
-      payoutAmountInAsset, // previous cover amount
-      cover.start + cover.period // previous cover expiration
+      removedCoverAmount, // previous cover amount
+      expiration // previous cover expiration
     );
 
     // update && sstore

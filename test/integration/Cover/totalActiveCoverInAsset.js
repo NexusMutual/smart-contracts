@@ -351,6 +351,220 @@ describe('totalActiveCoverInAsset', function () {
     expect(totalActiveCoverAfterFullBurn).to.be.equal(0n);
   });
 
+  it('should not remove a payout from active cover again after expireCover', async function () {
+    const fixture = await loadFixture(setup);
+    const { cover, claims } = fixture.contracts;
+    const [coverBuyer] = fixture.accounts.members;
+    const { amount, coverAsset, period } = buyCoverFixture;
+
+    await cover
+      .connect(coverBuyer)
+      .buyCover({ ...buyCoverFixture, owner: coverBuyer.address }, [{ poolId: 1, coverAmountInAsset: amount }], {
+        value: amount,
+      });
+
+    const coverId = await cover.getCoverDataCount();
+    const coverData = await cover.getCoverData(coverId);
+    expect(await cover.totalActiveCoverInAsset(coverAsset)).to.be.equal(coverData.amount);
+
+    await time.increase(BigInt(period) + 1n);
+    await cover.expireCover(coverId);
+    expect(await cover.totalActiveCoverInAsset(coverAsset)).to.be.equal(0n);
+
+    // grace period payout, after expireCover removed the amount
+    const claimsSigner = await getFundedSigner(claims.target);
+    await cover.connect(claimsSigner).burnStake(coverId, coverData.amount);
+
+    expect(await cover.totalActiveCoverInAsset(coverAsset)).to.be.equal(0n);
+  });
+
+  it('should not remove a payout on an edited cover from active cover again', async function () {
+    const fixture = await loadFixture(setup);
+    const { cover, claims } = fixture.contracts;
+    const [coverBuyer] = fixture.accounts.members;
+    const { amount, coverAsset } = buyCoverFixture;
+
+    await cover
+      .connect(coverBuyer)
+      .buyCover({ ...buyCoverFixture, owner: coverBuyer.address }, [{ poolId: 1, coverAmountInAsset: amount }], {
+        value: amount,
+      });
+
+    const originalCoverId = await cover.getCoverDataCount();
+    const originalCoverData = await cover.getCoverData(originalCoverId);
+
+    // the edit ends the original cover now and removes its amount from active cover
+    const editedAmount = amount * 2n;
+    await cover.connect(coverBuyer).buyCover(
+      {
+        ...buyCoverFixture,
+        coverId: originalCoverId,
+        owner: coverBuyer.address,
+        amount: editedAmount,
+        period: daysToSeconds(60),
+      },
+      [{ poolId: 1, coverAmountInAsset: editedAmount }],
+      { value: editedAmount },
+    );
+
+    const editedCoverId = await cover.getCoverDataCount();
+    const editedCoverData = await cover.getCoverData(editedCoverId);
+    expect(await cover.totalActiveCoverInAsset(coverAsset)).to.be.equal(editedCoverData.amount);
+
+    // payout for an incident before the edit
+    const claimsSigner = await getFundedSigner(claims.target);
+    await cover.connect(claimsSigner).burnStake(originalCoverId, originalCoverData.amount);
+
+    expect(await cover.totalActiveCoverInAsset(coverAsset)).to.be.equal(editedCoverData.amount);
+  });
+
+  it('should not remove a payout from another cover in the same expiration bucket', async function () {
+    const fixture = await loadFixture(setup);
+    const { cover, claims } = fixture.contracts;
+    const [coverBuyer1, coverBuyer2] = fixture.accounts.members;
+    const { amount, coverAsset, period } = buyCoverFixture;
+
+    // cover 1
+    await cover
+      .connect(coverBuyer1)
+      .buyCover({ ...buyCoverFixture, owner: coverBuyer1.address }, [{ poolId: 1, coverAmountInAsset: amount }], {
+        value: amount,
+      });
+
+    const coverId1 = await cover.getCoverDataCount();
+    const coverData1 = await cover.getCoverData(coverId1);
+
+    // cover 2, same expiration bucket as cover 1
+    const amount2 = amount * 2n;
+    await cover
+      .connect(coverBuyer2)
+      .buyCover(
+        { ...buyCoverFixture, owner: coverBuyer2.address, amount: amount2 },
+        [{ poolId: 1, coverAmountInAsset: amount2 }],
+        { value: amount2 },
+      );
+
+    const coverId2 = await cover.getCoverDataCount();
+    const coverData2 = await cover.getCoverData(coverId2);
+
+    await time.increase(BigInt(period) + 1n);
+    await cover.expireCover(coverId1);
+    expect(await cover.totalActiveCoverInAsset(coverAsset)).to.be.equal(coverData2.amount);
+
+    // grace period payout on cover 1, after expireCover removed its amount
+    const claimsSigner = await getFundedSigner(claims.target);
+    await cover.connect(claimsSigner).burnStake(coverId1, coverData1.amount);
+
+    expect(await cover.totalActiveCoverInAsset(coverAsset)).to.be.equal(coverData2.amount);
+  });
+
+  it('should keep a grace period payout in active cover until its bucket expires', async function () {
+    // accepted trade-off: a grace period payout stays in active cover until its bucket ends,
+    // at most 7 days after expiration (over-counting keeps the MCR on the safe side)
+    const fixture = await loadFixture(setup);
+    const { cover, claims } = fixture.contracts;
+    const [coverBuyer] = fixture.accounts.members;
+    const { amount, coverAsset, period } = buyCoverFixture;
+
+    await cover
+      .connect(coverBuyer)
+      .buyCover({ ...buyCoverFixture, owner: coverBuyer.address }, [{ poolId: 1, coverAmountInAsset: amount }], {
+        value: amount,
+      });
+
+    const coverId = await cover.getCoverDataCount();
+    const coverData = await cover.getCoverData(coverId);
+    const payoutAmount = coverData.amount / 4n;
+    const remainingCoverAmount = coverData.amount - payoutAmount;
+
+    await time.increase(BigInt(period) + 1n);
+
+    // grace period payout, before expireCover
+    const claimsSigner = await getFundedSigner(claims.target);
+    await cover.connect(claimsSigner).burnStake(coverId, payoutAmount);
+    expect(await cover.totalActiveCoverInAsset(coverAsset)).to.be.equal(coverData.amount);
+
+    // expireCover removes only the remaining cover amount
+    await cover.expireCover(coverId);
+    expect(await cover.totalActiveCoverInAsset(coverAsset)).to.be.equal(coverData.amount - remainingCoverAmount);
+
+    // the payout leaves active cover when its bucket ends
+    await time.increase(BUCKET_SIZE);
+    await cover.updateTotalActiveCoverAmount(coverAsset);
+    expect(await cover.totalActiveCoverInAsset(coverAsset)).to.be.equal(0n);
+  });
+
+  it('should keep a payout made at the expiration timestamp in active cover', async function () {
+    const fixture = await loadFixture(setup);
+    const { cover, claims } = fixture.contracts;
+    const [coverBuyer] = fixture.accounts.members;
+    const { amount, coverAsset } = buyCoverFixture;
+
+    // buy 1 hour into a bucket so the cover doesn't expire on a bucket boundary,
+    // where the removal is skipped anyway and the test would pass even with `<=`
+    const ONE_HOUR = 3600n;
+    const nextBucketStart = (BigInt(await time.latest()) / BUCKET_SIZE + 1n) * BUCKET_SIZE;
+    await time.setNextBlockTimestamp(nextBucketStart + ONE_HOUR);
+
+    await cover
+      .connect(coverBuyer)
+      .buyCover({ ...buyCoverFixture, owner: coverBuyer.address }, [{ poolId: 1, coverAmountInAsset: amount }], {
+        value: amount,
+      });
+
+    const coverId = await cover.getCoverDataCount();
+    const coverData = await cover.getCoverData(coverId);
+    const expiration = BigInt(coverData.start) + BigInt(coverData.period);
+
+    const claimsSigner = await getFundedSigner(claims.target);
+
+    // at the expiration timestamp the cover counts as expired, as in expireCover
+    await time.setNextBlockTimestamp(expiration);
+    await cover.connect(claimsSigner).burnStake(coverId, coverData.amount / 2n);
+
+    expect(await cover.totalActiveCoverInAsset(coverAsset)).to.be.equal(coverData.amount);
+  });
+
+  it('should remove expired buckets from active cover on a grace period payout', async function () {
+    const fixture = await loadFixture(setup);
+    const { cover, claims } = fixture.contracts;
+    const [coverBuyer1, coverBuyer2] = fixture.accounts.members;
+    const { amount, coverAsset, period } = buyCoverFixture;
+
+    // cover 1
+    await cover
+      .connect(coverBuyer1)
+      .buyCover({ ...buyCoverFixture, owner: coverBuyer1.address }, [{ poolId: 1, coverAmountInAsset: amount }], {
+        value: amount,
+      });
+
+    const coverId1 = await cover.getCoverDataCount();
+    const coverData1 = await cover.getCoverData(coverId1);
+
+    // cover 2, still running after cover 1's bucket ends
+    const amount2 = amount * 3n;
+    await cover
+      .connect(coverBuyer2)
+      .buyCover(
+        { ...buyCoverFixture, owner: coverBuyer2.address, amount: amount2, period: daysToSeconds(60) },
+        [{ poolId: 1, coverAmountInAsset: amount2 }],
+        { value: amount2 },
+      );
+
+    const coverId2 = await cover.getCoverDataCount();
+    const coverData2 = await cover.getCoverData(coverId2);
+
+    // past cover 1's bucket end, with no active cover update since the buys
+    await time.increase(BigInt(period) + BUCKET_SIZE);
+    expect(await cover.totalActiveCoverInAsset(coverAsset)).to.be.equal(coverData1.amount + coverData2.amount);
+
+    // grace period payout on cover 1 processes the expired bucket, so the MCR update after it reads a fresh total
+    const claimsSigner = await getFundedSigner(claims.target);
+    await cover.connect(claimsSigner).burnStake(coverId1, coverData1.amount / 2n);
+
+    expect(await cover.totalActiveCoverInAsset(coverAsset)).to.be.equal(coverData2.amount);
+  });
+
   it('should correctly track active cover across multiple pools', async function () {
     const fixture = await loadFixture(setup);
     const { cover, pool } = fixture.contracts;

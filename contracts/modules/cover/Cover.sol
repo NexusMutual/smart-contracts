@@ -707,9 +707,10 @@ contract Cover is ICover, EIP712, RegistryAware, ReentrancyGuard, Multicall {
   function recalculateActiveCoverInAsset(uint coverAsset) public {
     uint currentBucketId = block.timestamp / BUCKET_SIZE;
     uint totalActiveCover = 0;
-    uint yearlyBucketsCount = Math.divCeil(MAX_COVER_PERIOD, BUCKET_SIZE);
+    // max cover period in buckets + 1 for the partial current bucket
+    uint bucketsToScan = Math.divCeil(MAX_COVER_PERIOD, BUCKET_SIZE) + 1;
 
-    for (uint i = 1; i <= yearlyBucketsCount; i++) {
+    for (uint i = 1; i <= bucketsToScan; i++) {
       uint bucketId = currentBucketId + i;
       totalActiveCover += activeCoverExpirationBuckets[coverAsset][bucketId];
     }

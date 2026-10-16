@@ -651,6 +651,35 @@ describe('totalActiveCoverInAsset', function () {
     expect(totalActiveCoverAfter).to.be.equal(expectedAllocatedAmount);
   });
 
+  it('should keep a 365-day cover bought late in a bucket after recalculateActiveCoverInAsset', async function () {
+    const fixture = await loadFixture(setup);
+    const { cover } = fixture.contracts;
+    const [coverBuyer] = fixture.accounts.members;
+    const { amount, coverAsset } = buyCoverFixture;
+
+    // 6 days and 1 hour into a bucket, so the cover lands 54 buckets out
+    const ONE_HOUR = 3600n;
+    const nextBucketStart = (BigInt(await time.latest()) / BUCKET_SIZE + 1n) * BUCKET_SIZE;
+    await time.setNextBlockTimestamp(nextBucketStart + BigInt(daysToSeconds(6)) + ONE_HOUR);
+
+    // 365-day cover period
+    await cover
+      .connect(coverBuyer)
+      .buyCover(
+        { ...buyCoverFixture, owner: coverBuyer.address, period: daysToSeconds(365) },
+        [{ poolId: 1, coverAmountInAsset: amount }],
+        { value: amount },
+      );
+
+    const coverData = await cover.getCoverData(await cover.getCoverDataCount());
+    const coverBucketId = BigIntMath.divCeil(coverData.start + coverData.period, BUCKET_SIZE);
+    expect(coverBucketId - coverData.start / BUCKET_SIZE).to.be.equal(54n);
+    expect(await cover.totalActiveCoverInAsset(coverAsset)).to.be.equal(coverData.amount);
+
+    await cover.recalculateActiveCoverInAsset(coverAsset);
+    expect(await cover.totalActiveCoverInAsset(coverAsset)).to.be.equal(coverData.amount);
+  });
+
   it('should return correct active cover for cbBTC asset', async function () {
     const fixture = await loadFixture(setup);
     const { cover, cbBTC, pool } = fixture.contracts;

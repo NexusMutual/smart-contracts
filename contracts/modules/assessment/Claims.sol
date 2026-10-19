@@ -221,10 +221,14 @@ contract Claims is IClaims, RegistryAware {
     cover.burnStake(claim.coverId, claim.amount);
 
     // Send payout in cover asset
-    pool.sendPayout(claim.coverAsset, payable(coverOwner), claim.amount, CLAIM_DEPOSIT_IN_ETH);
+    uint deposit = claim.depositRetrieved ? 0 : CLAIM_DEPOSIT_IN_ETH;
+    pool.sendPayout(claim.coverAsset, payable(coverOwner), claim.amount, deposit);
 
     emit ClaimPayoutRedeemed(coverOwner, claim.amount, claimId, claim.coverId);
-    emit ClaimDepositRetrieved(claimId, coverOwner);
+
+    if (deposit != 0) {
+      emit ClaimDepositRetrieved(claimId, coverOwner);
+    }
   }
 
   /// Allows the cover owner to retrieve their claim deposit if their claim is resolved as DRAW.

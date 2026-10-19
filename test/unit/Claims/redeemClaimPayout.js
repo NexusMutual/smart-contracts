@@ -142,6 +142,56 @@ describe('redeemClaimPayout', function () {
       .withArgs(claimId, coverOwner.address);
   });
 
+  it('does not return the deposit again if it was retrieved while the claim was a draw', async function () {
+    const fixture = await loadFixture(setup);
+    const { claims, cover, assessment } = fixture.contracts;
+    const { claimDepositInETH: deposit } = fixture.config;
+    const [coverOwner] = fixture.accounts.members;
+
+    await createMockCover(cover, { owner: coverOwner.address });
+    const coverId = 1;
+    const coverData = await cover.getCoverData(coverId);
+    const claimId = await claims.getClaimsCount();
+
+    await setNextBlockBaseFeePerGas('0x0');
+    await claims.connect(coverOwner).submitClaim(coverId, coverData.amount, ipfsHash, { value: deposit, gasPrice: 0 });
+
+    // retrieve deposit during DRAW
+    await assessment.setAssessmentForOutcome(claimId, AssessmentOutcome.Draw);
+    await setNextBlockBaseFeePerGas('0x0');
+    await claims.connect(coverOwner).retrieveDeposit(claimId, { gasPrice: 0 });
+
+    // the Governor turns the draw into an accepted claim
+    await assessment.setAssessmentForOutcome(claimId, AssessmentOutcome.Accepted);
+
+    const balanceBefore = await ethers.provider.getBalance(coverOwner.address);
+    await setNextBlockBaseFeePerGas('0x0');
+    await claims.connect(coverOwner).redeemClaimPayout(claimId, { gasPrice: 0 });
+
+    expect(await ethers.provider.getBalance(coverOwner.address)).to.be.equal(balanceBefore + coverData.amount);
+  });
+
+  it('does not emit ClaimDepositRetrieved if the deposit was retrieved while the claim was a draw', async function () {
+    const fixture = await loadFixture(setup);
+    const { claims, cover, assessment } = fixture.contracts;
+    const [coverOwner] = fixture.accounts.members;
+
+    await createMockCover(cover, { owner: coverOwner.address });
+    const claimId = await claims.getClaimsCount();
+    await submitClaim(fixture)({ coverId: 1, sender: coverOwner });
+
+    // retrieve deposit during DRAW
+    await assessment.setAssessmentForOutcome(claimId, AssessmentOutcome.Draw);
+    await claims.retrieveDeposit(claimId);
+
+    // the Governor turns the draw into an accepted claim
+    await assessment.setAssessmentForOutcome(claimId, AssessmentOutcome.Accepted);
+
+    const redeemTx = await claims.connect(coverOwner).redeemClaimPayout(claimId);
+    await expect(redeemTx).to.emit(claims, 'ClaimPayoutRedeemed');
+    await expect(redeemTx).to.not.emit(claims, 'ClaimDepositRetrieved');
+  });
+
   it('triggers twap update when fetching the token price', async function () {
     const fixture = await loadFixture(setup);
     const { claims, cover, assessment, ramm } = fixture.contracts;

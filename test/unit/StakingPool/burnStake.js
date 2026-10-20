@@ -163,6 +163,48 @@ describe('burnStake', function () {
     ).to.be.revertedWithCustomError(stakingPool, 'PoolHalted');
   });
 
+  it('burns nothing and keeps the pool open when all tranches have expired', async function () {
+    const fixture = await loadFixture(burnStakeSetup);
+    const { stakingPool, nxm } = fixture;
+    const [staker] = fixture.accounts.members;
+
+    // the setup deposited 100 NXM into each of the next 3 tranches (NFTs 1-3), all expired from here
+    const firstTrancheId = (await moveTimeToNextTranche(3)) - 3;
+
+    const tx = stakingPool.connect(fixture.coverSigner).burnStake(burnAmount, burnStakeParams);
+    await expect(tx).to.emit(stakingPool, 'StakeBurned').withArgs(0n);
+
+    expect(await stakingPool.getActiveStake()).to.be.equal(0n);
+    expect(await stakingPool.isHalted()).to.be.equal(false);
+
+    // the stakers can still withdraw all of their expired stake
+    const balanceBefore = await nxm.balanceOf(staker.address);
+    for (let i = 0; i < 3; i++) {
+      await stakingPool.connect(staker).withdraw(i + 1, true, false, [firstTrancheId + i]);
+    }
+    expect(await nxm.balanceOf(staker.address)).to.be.equal(balanceBefore + stakedNxmAmount * 3n);
+  });
+
+  it('burns nothing on a halted pool once all tranches have expired', async function () {
+    const fixture = await loadFixture(burnStakeSetup);
+    const { stakingPool } = fixture;
+
+    // a full payout halts the pool and leaves 1 wei of active stake
+    const activeStake = await stakingPool.getActiveStake();
+    await stakingPool.connect(fixture.coverSigner).burnStake(activeStake, burnStakeParams);
+    expect(await stakingPool.isHalted()).to.be.equal(true);
+    expect(await stakingPool.getActiveStake()).to.be.equal(1n);
+
+    // the 3 setup tranches expire and take the last wei
+    await moveTimeToNextTranche(3);
+
+    const tx = stakingPool.connect(fixture.coverSigner).burnStake(burnAmount, burnStakeParams);
+    await expect(tx).to.emit(stakingPool, 'StakeBurned').withArgs(0n);
+
+    expect(await stakingPool.getActiveStake()).to.be.equal(0n);
+    expect(await stakingPool.isHalted()).to.be.equal(true);
+  });
+
   it('reduces activeStake', async function () {
     const fixture = await loadFixture(burnStakeSetup);
     const { stakingPool } = fixture;

@@ -369,6 +369,8 @@ contract StakingPool is IStakingPool, Multicall {
       ? Math.sqrt(amount)
       : _stakeSharesSupply * amount / _activeStake;
 
+    require(newStakeShares != 0, InsufficientDepositAmount());
+
     _stakeSharesSupply += newStakeShares;
     uint newRewardsShares = newStakeShares;
 
@@ -1077,6 +1079,9 @@ contract StakingPool is IStakingPool, Multicall {
     if (topUpAmount > 0) {
       uint _activeStake = activeStake;
       newShares = _stakeSharesSupply * topUpAmount / _activeStake;
+
+      require(newShares != 0, InsufficientDepositAmount());
+
       _stakeSharesSupply += newShares;
       activeStake = (_activeStake + topUpAmount).toUint96();
     }

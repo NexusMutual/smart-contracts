@@ -274,6 +274,17 @@ describe('extendDeposit', function () {
     expect(newTrancheDeposit.lastAccNxmPerRewardShare).to.equal(accNxmPerRewardsShare);
   });
 
+  it('reverts if the top-up mints no stake shares', async function () {
+    const fixture = await loadFixture(extendDepositSetup);
+    const { stakingPool } = fixture;
+    const [user] = fixture.accounts.members;
+    const { firstActiveTrancheId, maxTranche } = await getTranches();
+
+    // the 100 NXM setup deposit minted sqrt(1e20) = 1e10 shares, so 1 wei mints 0
+    const extendTx = stakingPool.connect(user).extendDeposit(depositNftId, firstActiveTrancheId, maxTranche, 1n);
+    await expect(extendTx).to.be.revertedWithCustomError(stakingPool, 'InsufficientDepositAmount');
+  });
+
   it('allows to increase the deposit', async function () {
     const fixture = await loadFixture(extendDepositSetup);
     const { stakingPool } = fixture;

@@ -37,6 +37,24 @@ describe('addContract', () => {
       .to.be.revertedWithCustomError(registry, 'ContractAlreadyExists');
   });
 
+  it('should revert when contract address is already registered at another index', async () => {
+    const { registry, governor, pool } = await loadFixture(setup);
+    const idx = 2n ** 32n; // unused index
+    await expect(registry.connect(governor).addContract(idx, pool, true)) //
+      .to.be.revertedWithCustomError(registry, 'ContractAlreadyExists');
+  });
+
+  it('should allow adding a removed contract address at another index', async () => {
+    const { registry, governor, pool } = await loadFixture(setup);
+    const idx = 2n ** 32n; // unused index
+
+    await registry.connect(governor).removeContract(ContractIndexes.C_POOL);
+    await registry.connect(governor).addContract(idx, pool, true);
+
+    expect(await registry.getContractAddressByIndex(idx)).to.equal(pool);
+    expect(await registry.getContractIndexByAddress(pool)).to.equal(idx);
+  });
+
   it('should revert when the added proxy contract is not owned by Registry', async () => {
     const { registry, governor, alice } = await loadFixture(setup);
 

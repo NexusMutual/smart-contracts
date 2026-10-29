@@ -70,16 +70,22 @@ describe('upgradeContract', () => {
       .withArgs(newImplementation);
   });
 
-  it('should allow upgrade to zero address', async () => {
+  it('should revert when upgrading to the zero address', async () => {
     const { registry, governor } = await loadFixture(setup);
 
     const idx = ContractIndexes.C_POOL; // proxy contract from setup
-    const proxyAddress = await registry.getContractAddressByIndex(idx);
-    const proxy = await ethers.getContractAt('UpgradeableProxy', proxyAddress);
 
-    await registry.connect(governor).upgradeContract(idx, ZeroAddress);
+    await expect(registry.connect(governor).upgradeContract(idx, ZeroAddress)) //
+      .to.be.revertedWithCustomError(registry, 'InvalidContractAddress');
+  });
 
-    expect(await proxy.implementation()).to.equal(ZeroAddress);
+  it('should revert when the implementation has no code', async () => {
+    const { registry, governor, mallory: EOA } = await loadFixture(setup);
+
+    const idx = ContractIndexes.C_POOL; // proxy contract from setup
+
+    await expect(registry.connect(governor).upgradeContract(idx, EOA)) //
+      .to.be.revertedWithCustomError(registry, 'InvalidContractAddress');
   });
 
   it('should allow upgrade to same implementation', async () => {

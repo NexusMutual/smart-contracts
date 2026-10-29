@@ -126,6 +126,34 @@ describe('depositTo', function () {
     );
   });
 
+  it('reverts if the deposit mints no stake shares', async function () {
+    const fixture = await loadFixture(depositToSetup);
+    const { stakingPool } = fixture;
+    const [user] = fixture.accounts.members;
+    const { firstActiveTrancheId: trancheId } = await getTranches();
+
+    // the first deposit sets the share price: 2 wei for sqrt(2) = 1 share
+    await stakingPool.connect(user).depositTo(2n, trancheId, 0, ZeroAddress);
+
+    // 1 wei is worth half a share, which rounds down to 0
+    const depositTx = stakingPool.connect(user).depositTo(1n, trancheId, 0, ZeroAddress);
+    await expect(depositTx).to.be.revertedWithCustomError(stakingPool, 'InsufficientDepositAmount');
+  });
+
+  it('allows a deposit that mints exactly one stake share', async function () {
+    const fixture = await loadFixture(depositToSetup);
+    const { stakingPool } = fixture;
+    const [user] = fixture.accounts.members;
+    const { firstActiveTrancheId: trancheId } = await getTranches();
+
+    // the first deposit sets the share price: 2 wei for sqrt(2) = 1 share
+    await stakingPool.connect(user).depositTo(2n, trancheId, 0, ZeroAddress);
+
+    // 2 wei is worth exactly 1 share
+    await stakingPool.connect(user).depositTo(2n, trancheId, 0, ZeroAddress);
+    expect(await stakingPool.getStakeSharesSupply()).to.be.equal(2n);
+  });
+
   it('reverts if tranche id is not active', async function () {
     const fixture = await loadFixture(depositToSetup);
     const { stakingPool } = fixture;

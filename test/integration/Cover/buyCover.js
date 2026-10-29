@@ -15,6 +15,7 @@ const {
 } = nexus.protocol;
 const { BigIntMath } = nexus.helpers;
 const { PoolAsset } = nexus.constants;
+const { signLimitOrder } = nexus.signing;
 
 // assetNames reverse lookup
 const assetNames = {
@@ -603,6 +604,158 @@ describe('buyCover', function () {
 
         await expect(buyCover).to.revertedWithCustomError(cover, 'ProductDeprecated');
       });
+    });
+  });
+
+  it('should renew a cover twice through a limit order signed by its holder', async function () {
+    const fixture = await loadFixture(setup);
+    const { cover, coverNFT, limitOrders, weth } = fixture.contracts;
+    const [holder] = fixture.accounts.members;
+    const solver = fixture.accounts.defaultSender;
+    const { amount } = buyCoverFixture();
+    const poolAllocationRequests = [{ poolId: 1, coverAmountInAsset: amount }];
+
+    const buyParams = buyCoverFixture({ owner: holder.address });
+    await cover.connect(holder).buyCover(buyParams, poolAllocationRequests, { value: amount });
+    const coverId = await cover.getCoverDataCount();
+
+    const maxPremiumInAsset = amount;
+    const orderDetails = {
+      coverId,
+      productId,
+      amount,
+      period,
+      paymentAsset: PoolAsset.ETH,
+      coverAsset: PoolAsset.ETH,
+      owner: holder.address,
+      ipfsData: 'ipfs data',
+      commissionRatio: 0,
+      commissionDestination: ethers.ZeroAddress,
+    };
+    const executionDetails = {
+      buyer: holder.address,
+      notExecutableBefore: 0,
+      executableUntil: 0,
+      renewableUntil: ethers.MaxUint256,
+      renewablePeriodBeforeExpiration: daysToSeconds(3),
+      maxPremiumInAsset,
+    };
+    const { signature } = await signLimitOrder(holder, limitOrders, { orderDetails, executionDetails });
+
+    await weth.connect(holder).deposit({ value: maxPremiumInAsset * 2n });
+    await weth.connect(holder).approve(limitOrders.target, maxPremiumInAsset * 2n);
+
+    // the second renewal edits the cover the first renewal created
+    for (let renewal = 0; renewal < 2; renewal++) {
+      const { latestCoverId } = await cover.getCoverReference(coverId);
+      const latestCover = await cover.getCoverData(latestCoverId);
+
+      // inside the renewal window of the latest cover
+      await time.increaseTo(latestCover.start + latestCover.period - BigInt(daysToSeconds(1)));
+
+      await limitOrders
+        .connect(solver)
+        .executeOrder({ ...orderDetails, maxPremiumInAsset }, poolAllocationRequests, executionDetails, signature, {
+          fee: 0,
+          feeDestination: ethers.ZeroAddress,
+        });
+
+      const { latestCoverId: renewedCoverId } = await cover.getCoverReference(coverId);
+      expect(renewedCoverId).to.be.equal(latestCoverId + 1n);
+      expect(await coverNFT.ownerOf(renewedCoverId)).to.be.equal(holder.address);
+    }
+  });
+
+  describe('after the latest cover NFT moves to another holder', function () {
+    async function setupLatestCoverTransferred() {
+      const fixture = await loadFixture(setup);
+      const { cover, coverNFT } = fixture.contracts;
+      const [originalHolder, latestHolder] = fixture.accounts.members;
+      const { amount } = buyCoverFixture();
+      const poolAllocationRequests = [{ poolId: 1, coverAmountInAsset: amount }];
+
+      const buyParams = buyCoverFixture({ owner: originalHolder.address });
+      await cover.connect(originalHolder).buyCover(buyParams, poolAllocationRequests, { value: amount });
+      const coverId = await cover.getCoverDataCount();
+
+      const editParams = buyCoverFixture({ coverId, owner: originalHolder.address });
+      await cover.connect(originalHolder).buyCover(editParams, poolAllocationRequests, { value: amount });
+      const latestCoverId = await cover.getCoverDataCount();
+
+      await coverNFT.connect(originalHolder).transferFrom(originalHolder.address, latestHolder.address, latestCoverId);
+
+      return { ...fixture, coverId, latestCoverId, originalHolder, latestHolder, poolAllocationRequests, amount };
+    }
+
+    it('should revert an edit by the holder of only the original cover NFT', async function () {
+      const fixture = await loadFixture(setupLatestCoverTransferred);
+      const { cover } = fixture.contracts;
+      const { coverId, originalHolder, poolAllocationRequests, amount } = fixture;
+
+      const editParams = buyCoverFixture({ coverId, owner: originalHolder.address });
+      const editTx = cover.connect(originalHolder).buyCover(editParams, poolAllocationRequests, { value: amount });
+
+      await expect(editTx).to.be.revertedWithCustomError(cover, 'OnlyOwnerOrApproved');
+    });
+
+    it('should allow an edit by the holder of only the latest cover NFT', async function () {
+      const fixture = await loadFixture(setupLatestCoverTransferred);
+      const { cover, coverNFT } = fixture.contracts;
+      const { coverId, latestHolder, poolAllocationRequests, amount } = fixture;
+
+      const editParams = buyCoverFixture({ coverId, owner: latestHolder.address });
+      await cover.connect(latestHolder).buyCover(editParams, poolAllocationRequests, { value: amount });
+
+      const { latestCoverId } = await cover.getCoverReference(coverId);
+      expect(latestCoverId).to.be.equal(fixture.latestCoverId + 1n);
+      expect(await coverNFT.ownerOf(latestCoverId)).to.be.equal(latestHolder.address);
+    });
+
+    it('should revert a renewal order signed by the holder of only the original cover NFT', async function () {
+      const fixture = await loadFixture(setupLatestCoverTransferred);
+      const { cover, limitOrders, weth } = fixture.contracts;
+      const { coverId, latestCoverId, originalHolder, poolAllocationRequests, amount } = fixture;
+      const solver = fixture.accounts.defaultSender;
+
+      // LimitOrders leaves the ownership check to Cover
+      const maxPremiumInAsset = amount;
+      const orderDetails = {
+        coverId,
+        productId,
+        amount,
+        period,
+        paymentAsset: PoolAsset.ETH,
+        coverAsset: PoolAsset.ETH,
+        owner: originalHolder.address,
+        ipfsData: 'ipfs data',
+        commissionRatio: 0,
+        commissionDestination: ethers.ZeroAddress,
+      };
+      const executionDetails = {
+        buyer: originalHolder.address,
+        notExecutableBefore: 0,
+        executableUntil: 0,
+        renewableUntil: ethers.MaxUint256,
+        renewablePeriodBeforeExpiration: daysToSeconds(3),
+        maxPremiumInAsset,
+      };
+      const { signature } = await signLimitOrder(originalHolder, limitOrders, { orderDetails, executionDetails });
+
+      await weth.connect(originalHolder).deposit({ value: maxPremiumInAsset });
+      await weth.connect(originalHolder).approve(limitOrders.target, maxPremiumInAsset);
+
+      // inside the renewal window of the latest cover
+      const latestCover = await cover.getCoverData(latestCoverId);
+      await time.increaseTo(latestCover.start + latestCover.period - BigInt(daysToSeconds(1)));
+
+      const renewalTx = limitOrders
+        .connect(solver)
+        .executeOrder({ ...orderDetails, maxPremiumInAsset }, poolAllocationRequests, executionDetails, signature, {
+          fee: 0,
+          feeDestination: ethers.ZeroAddress,
+        });
+
+      await expect(renewalTx).to.be.revertedWithCustomError(cover, 'OnlyOwnerOrApproved');
     });
   });
 });

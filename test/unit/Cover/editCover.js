@@ -1,12 +1,70 @@
 const { expect } = require('chai');
-const { ethers } = require('hardhat');
+const { ethers, nexus } = require('hardhat');
 const { parseEther, ZeroAddress } = ethers;
 
 const { loadFixture, time } = require('@nomicfoundation/hardhat-network-helpers');
 const { setup } = require('./setup');
 
+const { signRiQuote, encodeRiData } = nexus.signing;
+
 const gracePeriod = 120 * 24 * 60 * 60;
 const MAX_COVER_PERIOD = 3600n * 24n * 365n;
+const RI_AMOUNT = parseEther('2000');
+const RI_PREMIUM = parseEther('20');
+
+// pays the premium of the whole new cover, the refund of the edited cover comes back as change
+function editCoverParams(fixture, owner) {
+  const { COVER_BUY_FIXTURE } = fixture.constants;
+  const { productId, coverAsset, period, amount, targetPriceRatio, priceDenominator } = COVER_BUY_FIXTURE;
+
+  return {
+    coverId: fixture.coverId,
+    owner: owner.address,
+    productId,
+    coverAsset,
+    amount,
+    period,
+    maxPremiumInAsset: (amount * targetPriceRatio * period) / (priceDenominator * MAX_COVER_PERIOD),
+    paymentAsset: coverAsset,
+    commissionRatio: 0,
+    commissionDestination: ZeroAddress,
+    ipfsData: '',
+  };
+}
+
+// a signed RI quote for editing the fixture cover, the quote doesn't name the caller
+async function signedRiEditRequest(fixture) {
+  const { cover, coverId, riSigner, riProviderId } = fixture;
+  const { productId, coverAsset, period } = fixture.constants.COVER_BUY_FIXTURE;
+
+  const deadline = (await time.latest()) + 30 * 60;
+  const dataFormat = 1;
+  const data = encodeRiData([{ amount: RI_AMOUNT, vaultId: 1, subnetworkId: 1, providerId: riProviderId }], dataFormat);
+
+  const riQuote = {
+    coverId,
+    productId,
+    providerId: riProviderId,
+    amount: RI_AMOUNT,
+    premium: RI_PREMIUM,
+    period,
+    coverAsset,
+    data,
+    dataFormat,
+    deadline,
+    nonce: 0,
+  };
+
+  return {
+    providerId: riProviderId,
+    amount: RI_AMOUNT,
+    premium: RI_PREMIUM,
+    deadline,
+    data,
+    dataFormat,
+    signature: await signRiQuote(riSigner, cover, riQuote),
+  };
+}
 
 async function setupEditCoverFixture() {
   const fixture = await loadFixture(setup);
@@ -44,6 +102,22 @@ async function setupEditCoverFixture() {
     coverData,
     expectedPremium,
   };
+}
+
+// the original holder edits the cover, then sends the latest cover NFT to the latest holder
+async function setupLatestCoverTransferredFixture() {
+  const fixture = await loadFixture(setupEditCoverFixture);
+  const { cover, coverNFT } = fixture;
+  const [originalHolder, latestHolder] = fixture.accounts.members;
+
+  const params = editCoverParams(fixture, originalHolder);
+  const poolAllocationRequests = [{ poolId: 1, coverAmountInAsset: params.amount }];
+  await cover.connect(originalHolder).buyCover(params, poolAllocationRequests, { value: params.maxPremiumInAsset });
+
+  const latestCoverId = await cover.getCoverDataCount();
+  await coverNFT.connect(originalHolder).transferFrom(originalHolder, latestHolder, latestCoverId);
+
+  return { ...fixture, originalHolder, latestHolder, latestCoverId, poolAllocationRequests };
 }
 
 describe('editCover', function () {
@@ -1768,5 +1842,92 @@ describe('editCover', function () {
         [{ poolId: 1, coverAmountInAsset: amount.toString() }],
       ),
     ).to.be.revertedWithCustomError(cover, 'MustBeOriginalCoverId');
+  });
+
+  describe('after the latest cover NFT moves to another holder', function () {
+    describe('buyCover', function () {
+      it('reverts if caller holds only the original cover NFT', async function () {
+        const fixture = await loadFixture(setupLatestCoverTransferredFixture);
+        const { cover, originalHolder, poolAllocationRequests } = fixture;
+
+        const params = editCoverParams(fixture, originalHolder);
+        const editTx = cover
+          .connect(originalHolder)
+          .buyCover(params, poolAllocationRequests, { value: params.maxPremiumInAsset });
+
+        await expect(editTx).to.be.revertedWithCustomError(cover, 'OnlyOwnerOrApproved');
+      });
+
+      it('works if caller holds only the latest cover NFT', async function () {
+        const fixture = await loadFixture(setupLatestCoverTransferredFixture);
+        const { cover, coverNFT, coverId, latestHolder, poolAllocationRequests } = fixture;
+
+        const params = editCoverParams(fixture, latestHolder);
+        await cover.connect(latestHolder).buyCover(params, poolAllocationRequests, { value: params.maxPremiumInAsset });
+
+        const { latestCoverId } = await cover.getCoverReference(coverId);
+        expect(latestCoverId).to.be.equal(fixture.latestCoverId + 1n);
+        expect(await coverNFT.ownerOf(latestCoverId)).to.be.equal(latestHolder.address);
+      });
+    });
+
+    describe('executeCoverBuy', function () {
+      it('reverts if buyer holds only the original cover NFT', async function () {
+        const fixture = await loadFixture(setupLatestCoverTransferredFixture);
+        const { cover, limitOrders, originalHolder, poolAllocationRequests } = fixture;
+
+        const params = editCoverParams(fixture, originalHolder);
+        const editTx = cover
+          .connect(limitOrders)
+          .executeCoverBuy(params, poolAllocationRequests, originalHolder, { value: params.maxPremiumInAsset });
+
+        await expect(editTx).to.be.revertedWithCustomError(cover, 'OnlyOwnerOrApproved');
+      });
+
+      it('works if buyer holds only the latest cover NFT', async function () {
+        const fixture = await loadFixture(setupLatestCoverTransferredFixture);
+        const { cover, coverNFT, limitOrders, coverId, latestHolder, poolAllocationRequests } = fixture;
+
+        const params = editCoverParams(fixture, latestHolder);
+        await cover
+          .connect(limitOrders)
+          .executeCoverBuy(params, poolAllocationRequests, latestHolder, { value: params.maxPremiumInAsset });
+
+        const { latestCoverId } = await cover.getCoverReference(coverId);
+        expect(latestCoverId).to.be.equal(fixture.latestCoverId + 1n);
+        expect(await coverNFT.ownerOf(latestCoverId)).to.be.equal(latestHolder.address);
+      });
+    });
+
+    describe('buyCoverWithRi', function () {
+      it('reverts if caller holds only the original cover NFT', async function () {
+        const fixture = await loadFixture(setupLatestCoverTransferredFixture);
+        const { cover, originalHolder, poolAllocationRequests } = fixture;
+
+        const params = editCoverParams(fixture, originalHolder);
+        const riRequest = await signedRiEditRequest(fixture);
+        const editTx = cover
+          .connect(originalHolder)
+          .buyCoverWithRi(params, poolAllocationRequests, riRequest, { value: params.maxPremiumInAsset + RI_PREMIUM });
+
+        await expect(editTx).to.be.revertedWithCustomError(cover, 'OnlyOwnerOrApproved');
+      });
+
+      it('works if caller holds only the latest cover NFT', async function () {
+        const fixture = await loadFixture(setupLatestCoverTransferredFixture);
+        const { cover, coverNFT, coverId, latestHolder, poolAllocationRequests } = fixture;
+
+        const params = editCoverParams(fixture, latestHolder);
+        const riRequest = await signedRiEditRequest(fixture);
+        await cover
+          .connect(latestHolder)
+          .buyCoverWithRi(params, poolAllocationRequests, riRequest, { value: params.maxPremiumInAsset + RI_PREMIUM });
+
+        const { latestCoverId } = await cover.getCoverReference(coverId);
+        expect(latestCoverId).to.be.equal(fixture.latestCoverId + 1n);
+        expect(await coverNFT.ownerOf(latestCoverId)).to.be.equal(latestHolder.address);
+        expect((await cover.getCoverRi(latestCoverId)).amount).to.be.equal(RI_AMOUNT);
+      });
+    });
   });
 });

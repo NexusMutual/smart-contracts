@@ -62,6 +62,26 @@ describe('retrieveDeposit', function () {
     await expect(claims.retrieveDeposit(claimId)).to.be.revertedWithCustomError(claims, 'DepositAlreadyRetrieved');
   });
 
+  it('reverts if the payout was redeemed before the claim became a draw', async function () {
+    const fixture = await loadFixture(setup);
+    const { claims, cover, assessment } = fixture.contracts;
+    const [coverOwner] = fixture.accounts.members;
+
+    await createMockCover(cover, { owner: coverOwner.address });
+
+    const claimId = await claims.getClaimsCount();
+    await submitClaim(fixture)({ coverId: 1, sender: coverOwner });
+    await assessment.setAssessmentForOutcome(claimId, AssessmentOutcome.Accepted);
+
+    // the redemption returns the deposit with the payout
+    await claims.connect(coverOwner).redeemClaimPayout(claimId);
+
+    // the Governor turns the accepted claim into a draw
+    await assessment.setAssessmentForOutcome(claimId, AssessmentOutcome.Draw);
+
+    await expect(claims.retrieveDeposit(claimId)).to.be.revertedWithCustomError(claims, 'DepositAlreadyRetrieved');
+  });
+
   it('reverts if claims payout is paused', async function () {
     const fixture = await loadFixture(setup);
     const { claims, cover, assessment, registry } = fixture.contracts;

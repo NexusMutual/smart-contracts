@@ -125,7 +125,9 @@ contract Cover is ICover, EIP712, RegistryAware, ReentrancyGuard, Multicall {
   ) external payable onlyMember returns (uint coverId) {
 
     if (params.coverId != 0) {
-      require(coverNFT.isApprovedOrOwner(msg.sender, params.coverId), OnlyOwnerOrApproved());
+      // latestCoverId is the version this edit ends, so its holder decides
+      uint latestCoverId = getCoverReference(params.coverId).latestCoverId;
+      require(coverNFT.isApprovedOrOwner(msg.sender, latestCoverId), OnlyOwnerOrApproved());
       require(_coverRi[params.coverId].amount == 0, WrongCoverEditEntrypoint());
     }
 
@@ -154,7 +156,9 @@ contract Cover is ICover, EIP712, RegistryAware, ReentrancyGuard, Multicall {
   ) external payable onlyContracts(C_LIMIT_ORDERS) returns (uint coverId) {
 
     if (params.coverId != 0) {
-      require(coverNFT.isApprovedOrOwner(buyer, params.coverId), OnlyOwnerOrApproved());
+      // latestCoverId is the version this edit ends, so its holder decides
+      uint latestCoverId = getCoverReference(params.coverId).latestCoverId;
+      require(coverNFT.isApprovedOrOwner(buyer, latestCoverId), OnlyOwnerOrApproved());
       require(_coverRi[params.coverId].amount == 0, WrongCoverEditEntrypoint());
     }
 
@@ -185,7 +189,9 @@ contract Cover is ICover, EIP712, RegistryAware, ReentrancyGuard, Multicall {
     require(riRequest.deadline > block.timestamp, SignatureExpired());
 
     if (params.coverId != 0) {
-      require(coverNFT.isApprovedOrOwner(msg.sender, params.coverId), OnlyOwnerOrApproved());
+      // latestCoverId is the version this edit ends, so its holder decides
+      uint latestCoverId = getCoverReference(params.coverId).latestCoverId;
+      require(coverNFT.isApprovedOrOwner(msg.sender, latestCoverId), OnlyOwnerOrApproved());
     } else {
       // ri amount should be non-zero on first cover buy, but allowed to be zero on edits
       require(riRequest.amount > 0, RiAmountIsZero());
@@ -639,12 +645,17 @@ contract Cover is ICover, EIP712, RegistryAware, ReentrancyGuard, Multicall {
       _poolAllocations[coverId][i] = allocation;
     }
 
+    uint expiration = cover.start + cover.period;
+
+    // after expiration an edit, expireCover or the bucket rollover removes the amount
+    uint removedCoverAmount = block.timestamp < expiration ? payoutAmountInAsset : 0;
+
     _updateTotalActiveCoverAmount(
       cover.coverAsset,
       0, // new cover amount
       0, // new cover expiration
-      payoutAmountInAsset, // previous cover amount
-      cover.start + cover.period // previous cover expiration
+      removedCoverAmount, // previous cover amount
+      expiration // previous cover expiration
     );
 
     // update && sstore
@@ -702,9 +713,10 @@ contract Cover is ICover, EIP712, RegistryAware, ReentrancyGuard, Multicall {
   function recalculateActiveCoverInAsset(uint coverAsset) public {
     uint currentBucketId = block.timestamp / BUCKET_SIZE;
     uint totalActiveCover = 0;
-    uint yearlyBucketsCount = Math.divCeil(MAX_COVER_PERIOD, BUCKET_SIZE);
+    // max cover period in buckets + 1 for the partial current bucket
+    uint bucketsToScan = Math.divCeil(MAX_COVER_PERIOD, BUCKET_SIZE) + 1;
 
-    for (uint i = 1; i <= yearlyBucketsCount; i++) {
+    for (uint i = 1; i <= bucketsToScan; i++) {
       uint bucketId = currentBucketId + i;
       totalActiveCover += activeCoverExpirationBuckets[coverAsset][bucketId];
     }

@@ -100,6 +100,7 @@ async function setup() {
   const accounts = await getAccounts();
   const [governor] = accounts.governanceContracts;
   const [riSigner, riPremiumDst] = accounts.generalPurpose;
+  const limitOrders = accounts.internalContracts[1];
 
   // deploy proxy contracts
   const coverProxy = await deployContract('UpgradeableProxy');
@@ -118,6 +119,7 @@ async function setup() {
   const registry = await deployContract('RegistryMock');
   await registry.addContract(ContractIndexes.C_REGISTRY, registry, false);
   await registry.addContract(ContractIndexes.C_GOVERNOR, governor, false);
+  await registry.addContract(ContractIndexes.C_LIMIT_ORDERS, limitOrders, false);
 
   // add immutables
   await registry.addContract(ContractIndexes.C_STAKING_POOL_FACTORY, stakingPoolFactory, false);
@@ -309,6 +311,7 @@ async function setup() {
     riSigner,
     riPremiumDst,
     riProviderId,
+    limitOrders,
     constants: {
       PoolAsset,
       ASSETS,

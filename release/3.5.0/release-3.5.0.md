@@ -1,7 +1,9 @@
-# Release 3.5.0: StakingPool, Cover, Claims, TokenController, Governor and Registry fixes
+# Release 3.5.0: SafeTracker, SwapOperator, reUSDe aggregator and bug fixes
 
 ## Github PR
 
+* [feat: add dynamic asset tracking to the SafeTracker](https://github.com/NexusMutual/smart-contracts/pull/1533)
+* [feat: add other assets for enzyme swap](https://github.com/NexusMutual/smart-contracts/pull/1531)
 * [fix: bug fixes](https://github.com/NexusMutual/priv-smart-contracts/pull/4)
 
 ## Contracts to be upgraded
@@ -11,7 +13,13 @@
 * Claims.sol
 * TokenController.sol
 * Governor.sol
+* SafeTracker.sol
+* SwapOperator.sol
 * Registry.sol
+
+## New contracts
+
+* AggregatorReUSDe.sol
 
 ## Contract deployment & verification
 
@@ -181,6 +189,111 @@ ENABLE_OPTIMIZER=1 npx hardhat verify --network mainnet \
   "$(jq -r '.Governor.expectedAddress' release/3.5.0/config/deployments.json)" \
   $(jq -r '.Governor.constructorArgs | .[]' release/3.5.0/config/deployments.json | xargs -I {} echo '"{}"' | xargs) \
   --contract contracts/modules/governance/Governor.sol:Governor
+```
+
+#### SafeTracker.sol
+
+* Constructor Params
+  * _registry = `0xcafea2c575550512582090AA06d0a069E7236b9e`
+  * _investmentLimit = `25000000000000`
+  * _safe = `0x51ad1265C8702c9e96Ea61Fe4088C2e22eD4418e`
+  * _usdc = `0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48`
+  * _aweth = `0x4d5F47FA6A74757f35C14fD3a6Ef8E3C9BC514E8`
+  * _debtUsdc = `0x72E95b8931767C79bA4EeE721354d6E99a61D004`
+* Address brute force command
+  * Address: TBD
+  * Salt: TBD
+```bash
+ENABLE_OPTIMIZER=1 node scripts/create2/find-salt.js \
+  -t cafea \
+  -f 0xfac7011663910F75CbE1E25539ec2D7529f93C3F \
+  -c "$(jq -c '.SafeTracker.constructorArgs' release/3.5.0/config/deployments.json)" \
+  SafeTracker
+```
+* Deploy command
+  * replace the baseGasFee parameter (-b 0.5) with the [current gwei gas price](https://etherscan.io/gastracker)
+```bash
+HARDHAT_NETWORK=mainnet ENABLE_OPTIMIZER=1 node scripts/create2/deploy.js \
+  -f 0xfac7011663910F75CbE1E25539ec2D7529f93C3F \
+  -c "$(jq -c '.SafeTracker.constructorArgs' release/3.5.0/config/deployments.json)" \
+  -a "$(jq -r '.SafeTracker.expectedAddress' release/3.5.0/config/deployments.json)" \
+  -s "$(jq -r '.SafeTracker.salt'            release/3.5.0/config/deployments.json)" \
+  -k -p 1 -b 0.5 SafeTracker
+```
+* Verify command
+```bash
+ENABLE_OPTIMIZER=1 npx hardhat verify --network mainnet \
+  "$(jq -r '.SafeTracker.expectedAddress' release/3.5.0/config/deployments.json)" \
+  $(jq -r '.SafeTracker.constructorArgs | .[]' release/3.5.0/config/deployments.json | xargs -I {} echo '"{}"' | xargs) \
+  --contract contracts/modules/capital/SafeTracker.sol:SafeTracker
+```
+
+#### SwapOperator.sol
+
+* Constructor Params
+  * _registryAddress = `0xcafea2c575550512582090AA06d0a069E7236b9e`
+  * _cowSettlement = `0x9008D19f58AAbD9eD0D60971565AA8510560ab41`
+  * _enzymeV4VaultProxyAddress = `0x27F23c710dD3d878FE9393d93465FeD1302f2EbD`
+  * _weth = `0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2`
+* Address brute force command
+  * Address: TBD
+  * Salt: TBD
+```bash
+ENABLE_OPTIMIZER=1 node scripts/create2/find-salt.js \
+  -t cafea \
+  -f 0xfac7011663910F75CbE1E25539ec2D7529f93C3F \
+  -c "$(jq -c '.SwapOperator.constructorArgs' release/3.5.0/config/deployments.json)" \
+  SwapOperator
+```
+* Deploy command
+  * replace the baseGasFee parameter (-b 0.5) with the [current gwei gas price](https://etherscan.io/gastracker)
+```bash
+HARDHAT_NETWORK=mainnet ENABLE_OPTIMIZER=1 node scripts/create2/deploy.js \
+  -f 0xfac7011663910F75CbE1E25539ec2D7529f93C3F \
+  -c "$(jq -c '.SwapOperator.constructorArgs' release/3.5.0/config/deployments.json)" \
+  -a "$(jq -r '.SwapOperator.expectedAddress' release/3.5.0/config/deployments.json)" \
+  -s "$(jq -r '.SwapOperator.salt'            release/3.5.0/config/deployments.json)" \
+  -k -p 1 -b 0.5 SwapOperator
+```
+* Verify command
+```bash
+ENABLE_OPTIMIZER=1 npx hardhat verify --network mainnet \
+  "$(jq -r '.SwapOperator.expectedAddress' release/3.5.0/config/deployments.json)" \
+  $(jq -r '.SwapOperator.constructorArgs | .[]' release/3.5.0/config/deployments.json | xargs -I {} echo '"{}"' | xargs) \
+  --contract contracts/modules/capital/SwapOperator.sol:SwapOperator
+```
+
+#### AggregatorReUSDe.sol
+
+* Constructor Params
+  * _navOracle = `0x7844441f13C61CBD3d297F5d2D7fcaBf17f0b843`
+  * _ethUsdAggregator = `0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419`
+* Address brute force command
+  * Address: TBD
+  * Salt: TBD
+```bash
+ENABLE_OPTIMIZER=1 node scripts/create2/find-salt.js \
+  -t cafea \
+  -f 0xfac7011663910F75CbE1E25539ec2D7529f93C3F \
+  -c "$(jq -c '.AggregatorReUSDe.constructorArgs' release/3.5.0/config/deployments.json)" \
+  AggregatorReUSDe
+```
+* Deploy command
+  * replace the baseGasFee parameter (-b 0.5) with the [current gwei gas price](https://etherscan.io/gastracker)
+```bash
+HARDHAT_NETWORK=mainnet ENABLE_OPTIMIZER=1 node scripts/create2/deploy.js \
+  -f 0xfac7011663910F75CbE1E25539ec2D7529f93C3F \
+  -c "$(jq -c '.AggregatorReUSDe.constructorArgs' release/3.5.0/config/deployments.json)" \
+  -a "$(jq -r '.AggregatorReUSDe.expectedAddress' release/3.5.0/config/deployments.json)" \
+  -s "$(jq -r '.AggregatorReUSDe.salt'            release/3.5.0/config/deployments.json)" \
+  -k -p 1 -b 0.5 AggregatorReUSDe
+```
+* Verify command
+```bash
+ENABLE_OPTIMIZER=1 npx hardhat verify --network mainnet \
+  "$(jq -r '.AggregatorReUSDe.expectedAddress' release/3.5.0/config/deployments.json)" \
+  $(jq -r '.AggregatorReUSDe.constructorArgs | .[]' release/3.5.0/config/deployments.json | xargs -I {} echo '"{}"' | xargs) \
+  --contract contracts/modules/capital/AggregatorReUSDe.sol:AggregatorReUSDe
 ```
 
 #### Registry.sol

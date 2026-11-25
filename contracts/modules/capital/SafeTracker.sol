@@ -9,10 +9,8 @@ import "../../abstract/ReentrancyGuard.sol";
 import "../../abstract/RegistryAware.sol";
 import "../../interfaces/IPool.sol";
 import "../../interfaces/ISafeTracker.sol";
-import "../../libraries/SafeUintCast.sol";
 
 contract SafeTracker is ISafeTracker, RegistryAware, ReentrancyGuard {
-  using SafeUintCast for uint;
 
   // master + mapping
   uint[2] internal _unused;
@@ -151,7 +149,7 @@ contract SafeTracker is ISafeTracker, RegistryAware, ReentrancyGuard {
 
     _validateAggregator(aggregator);
 
-    uint assetDecimals = IERC20Metadata(assetAddress).decimals();
+    uint8 assetDecimals = IERC20Metadata(assetAddress).decimals();
 
     assets.push(SafeAsset({
       assetAddress: assetAddress,
@@ -160,7 +158,7 @@ contract SafeTracker is ISafeTracker, RegistryAware, ReentrancyGuard {
 
     oracles[assetAddress] = SafeOracle({
       aggregator: aggregator,
-      assetDecimals: assetDecimals.toUint8()
+      assetDecimals: assetDecimals
     });
 
     emit AssetAdded(assetAddress, address(aggregator));
@@ -176,11 +174,11 @@ contract SafeTracker is ISafeTracker, RegistryAware, ReentrancyGuard {
 
     _validateAggregator(aggregator);
 
-    uint assetDecimals = IERC20Metadata(assetAddress).decimals();
+    uint8 assetDecimals = IERC20Metadata(assetAddress).decimals();
 
     oracles[assetAddress] = SafeOracle({
       aggregator: aggregator,
-      assetDecimals: assetDecimals.toUint8()
+      assetDecimals: assetDecimals
     });
 
     emit AssetOracleUpdated(assetAddress, address(aggregator));

@@ -92,6 +92,45 @@ describe('addAsset', function () {
       .withArgs(usdAggregator.target, 18, 8);
   });
 
+  it('reverts when aggregator latestAnswer reverts', async function () {
+    const fixture = await loadFixture(setup);
+    const { safeTracker } = fixture.contracts;
+    const { trackedAsset } = fixture.tokens;
+    const { defaultSender } = fixture.accounts;
+
+    // ERC20Mock has decimals() but no latestAnswer()
+    const revertingAggregator = await ethers.deployContract('ERC20Mock');
+
+    await expect(safeTracker.connect(defaultSender).addAsset(trackedAsset, revertingAggregator)).to.be.reverted;
+  });
+
+  it('reverts when aggregator latestAnswer is zero', async function () {
+    const fixture = await loadFixture(setup);
+    const { safeTracker, trackedAssetAggregator } = fixture.contracts;
+    const { trackedAsset } = fixture.tokens;
+    const { defaultSender } = fixture.accounts;
+
+    await trackedAssetAggregator.setLatestAnswer(0);
+
+    await expect(safeTracker.connect(defaultSender).addAsset(trackedAsset, trackedAssetAggregator))
+      .to.be.revertedWithCustomError(safeTracker, 'NonPositiveRate')
+      .withArgs(trackedAssetAggregator.target, 0);
+  });
+
+  it('reverts when aggregator latestAnswer is negative', async function () {
+    const fixture = await loadFixture(setup);
+    const { safeTracker, trackedAssetAggregator } = fixture.contracts;
+    const { trackedAsset } = fixture.tokens;
+    const { defaultSender } = fixture.accounts;
+
+    // the mock stores a uint, MaxUint256 is read as -1 by the int returning SafeAggregator interface
+    await trackedAssetAggregator.setLatestAnswer(ethers.MaxUint256);
+
+    await expect(safeTracker.connect(defaultSender).addAsset(trackedAsset, trackedAssetAggregator))
+      .to.be.revertedWithCustomError(safeTracker, 'NonPositiveRate')
+      .withArgs(trackedAssetAggregator.target, -1);
+  });
+
   it('should add an asset and its oracle', async function () {
     const fixture = await loadFixture(setup);
     const { safeTracker, trackedAssetAggregator } = fixture.contracts;

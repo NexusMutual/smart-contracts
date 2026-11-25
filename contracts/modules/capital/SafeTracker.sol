@@ -220,6 +220,12 @@ contract SafeTracker is ISafeTracker, RegistryAware, ReentrancyGuard {
     if (aggregatorDecimals != AGGREGATOR_DECIMALS) {
       revert IncompatibleAggregatorDecimals(address(aggregator), AGGREGATOR_DECIMALS, aggregatorDecimals);
     }
+
+    int rate = aggregator.latestAnswer();
+
+    if (rate <= 0) {
+      revert NonPositiveRate(address(aggregator), rate);
+    }
   }
 
   /* ========== ERC20 ========== */

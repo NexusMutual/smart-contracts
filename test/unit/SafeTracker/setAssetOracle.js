@@ -69,6 +69,47 @@ describe('setAssetOracle', function () {
       .withArgs(usdAggregator.target, 18, 8);
   });
 
+  it('reverts when aggregator latestAnswer reverts', async function () {
+    const fixture = await loadFixture(setAssetOracleSetup);
+    const { safeTracker } = fixture.contracts;
+    const { trackedAsset } = fixture.tokens;
+    const { defaultSender } = fixture.accounts;
+
+    // ERC20Mock has decimals() but no latestAnswer()
+    const revertingAggregator = await ethers.deployContract('ERC20Mock');
+
+    await expect(safeTracker.connect(defaultSender).setAssetOracle(trackedAsset, revertingAggregator)).to.be.reverted;
+  });
+
+  it('reverts when aggregator latestAnswer is zero', async function () {
+    const fixture = await loadFixture(setAssetOracleSetup);
+    const { safeTracker } = fixture.contracts;
+    const { trackedAsset } = fixture.tokens;
+    const { defaultSender } = fixture.accounts;
+    const { newAggregator } = fixture;
+
+    await newAggregator.setLatestAnswer(0);
+
+    await expect(safeTracker.connect(defaultSender).setAssetOracle(trackedAsset, newAggregator))
+      .to.be.revertedWithCustomError(safeTracker, 'NonPositiveRate')
+      .withArgs(newAggregator.target, 0);
+  });
+
+  it('reverts when aggregator latestAnswer is negative', async function () {
+    const fixture = await loadFixture(setAssetOracleSetup);
+    const { safeTracker } = fixture.contracts;
+    const { trackedAsset } = fixture.tokens;
+    const { defaultSender } = fixture.accounts;
+    const { newAggregator } = fixture;
+
+    // the mock stores a uint, MaxUint256 is read as -1 by the int returning SafeAggregator interface
+    await newAggregator.setLatestAnswer(ethers.MaxUint256);
+
+    await expect(safeTracker.connect(defaultSender).setAssetOracle(trackedAsset, newAggregator))
+      .to.be.revertedWithCustomError(safeTracker, 'NonPositiveRate')
+      .withArgs(newAggregator.target, -1);
+  });
+
   it('should update the asset oracle', async function () {
     const fixture = await loadFixture(setAssetOracleSetup);
     const { safeTracker } = fixture.contracts;

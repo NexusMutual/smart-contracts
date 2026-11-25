@@ -1,6 +1,6 @@
 const { expect } = require('chai');
 const { ethers } = require('hardhat');
-const { loadFixture } = require('@nomicfoundation/hardhat-network-helpers');
+const { loadFixture, setCode } = require('@nomicfoundation/hardhat-network-helpers');
 
 const { setup } = require('./setup');
 
@@ -167,14 +167,16 @@ describe('balanceOf', function () {
 
   it('should value an asset at zero if its aggregator reverts without affecting other assets', async function () {
     const fixture = await loadFixture(setup);
-    const { pool, safeTracker } = fixture.contracts;
+    const { pool, safeTracker, trackedAssetAggregator } = fixture.contracts;
     const { weth, trackedAsset } = fixture.tokens;
     const { defaultSender } = fixture.accounts;
 
-    // ERC20Mock has decimals() but no latestAnswer(), so the aggregator call reverts
-    const revertingAggregator = await ethers.deployContract('ERC20Mock');
-    await safeTracker.connect(defaultSender).addAsset(trackedAsset, revertingAggregator);
+    await safeTracker.connect(defaultSender).addAsset(trackedAsset, trackedAssetAggregator);
     await safeTracker.connect(defaultSender).addAsset(weth, safeTracker);
+
+    // replace the aggregator code with ERC20Mock, which has no latestAnswer(), so the aggregator call reverts
+    const erc20Mock = await ethers.deployContract('ERC20Mock');
+    await setCode(trackedAssetAggregator.target, await ethers.provider.getCode(erc20Mock));
 
     await expect(safeTracker.getEthForAsset(trackedAsset, 1)).to.be.reverted;
 

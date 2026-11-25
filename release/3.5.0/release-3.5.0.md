@@ -329,6 +329,21 @@ ENABLE_OPTIMIZER=1 npx hardhat verify --network mainnet \
   --contract contracts/modules/governance/Registry.sol:Registry
 ```
 
+## Governor proposal
+
+A single proposal with the following transactions, in this order:
+
+1. `Registry.upgradeTo(<Registry address>)` on the Registry proxy, first, so the new `upgradeContract` checks the other upgrades
+2. `Registry.upgradeContract(index, <implementation address>)` for Claims, Cover, TokenController, Governor, SafeTracker and SwapOperator
+3. `Cover.recalculateActiveCoverInAsset(assetId)` for every cover asset (`Pool.getAssets()` entries with `isCoverAsset == true`)
+
+`recalculateActiveCoverInAsset` is public on the live Cover implementation, which has the COV-2 bug.
+A call made between now and the upgrade can store a wrong active cover total that the upgrade alone doesn't repair,
+so the totals are recalculated with the fixed implementation in the same transaction as the upgrade.
+
+The release fork test (`test/fork/release-3.5.0.js`) builds this transaction list and prints it as JSON.
+Build the live proposal from the fork test output, run against a fork of the block right before submission.
+
 ## Operations
 
 ### Enzyme vault share redemptions (weETH and other assets)

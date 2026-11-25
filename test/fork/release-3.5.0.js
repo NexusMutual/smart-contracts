@@ -117,15 +117,37 @@ const findInflatedPools = async (stakingPoolFactory, stakingProducts) => {
   return inflatedPools;
 };
 
-const getStoredState = async ctx => {
-  const { registry, governor, cover, claims, tokenController, pool, stakingPoolFactory, stakingProducts } = ctx;
-  const coverAssetIds = await getCoverAssetIds(pool);
-  const totalActiveCover = await Promise.all(
-    coverAssetIds.map(async assetId => ({
-      assetId,
-      totalActiveCover: (await cover.totalActiveCoverInAsset(assetId)).toString(),
-    })),
+const getExpirationBucketSlot = (assetId, bucketId) => {
+  const abiCoder = AbiCoder.defaultAbiCoder();
+  const assetSlot = keccak256(abiCoder.encode(['uint256', 'uint256'], [assetId, COVER_EXPIRATION_BUCKETS_SLOT]));
+  return keccak256(abiCoder.encode(['uint256', 'bytes32'], [bucketId, assetSlot]));
+};
+
+const getExpirationBucketAmount = async (cover, assetId, bucketId) =>
+  BigInt(await ethers.provider.getStorage(cover.target, getExpirationBucketSlot(assetId, bucketId)));
+
+const getActiveCover = async (cover, pool) =>
+  Promise.all(
+    (await getCoverAssetIds(pool)).map(async assetId => {
+      const { totalActiveCoverInAsset, lastBucketUpdateId } = await cover.activeCover(assetId);
+      return { assetId, totalActiveCoverInAsset, lastBucketUpdateId };
+    }),
   );
+
+// same rollover as Cover._updateTotalActiveCoverAmount
+const rollActiveCoverTo = async (cover, { assetId, totalActiveCoverInAsset, lastBucketUpdateId }, bucketId) => {
+  let total = totalActiveCoverInAsset;
+  if (total === 0n) {
+    return total;
+  }
+  for (let id = lastBucketUpdateId + 1n; id <= bucketId; id++) {
+    total -= await getExpirationBucketAmount(cover, assetId, id);
+  }
+  return total;
+};
+
+const getStoredState = async ctx => {
+  const { registry, governor, cover, claims, tokenController, stakingPoolFactory, stakingProducts } = ctx;
 
   const stakingPools = await getStakingPools(stakingPoolFactory, stakingProducts);
   const poolStakes = await Promise.all(
@@ -142,7 +164,6 @@ const getStoredState = async ctx => {
     coverDataCount: Number(await cover.getCoverDataCount()),
     claimsCount: Number(await claims.getClaimsCount()),
     stakingPoolManager: await tokenController.getStakingPoolManager(1),
-    totalActiveCover,
     poolStakes,
   };
 };
@@ -235,6 +256,7 @@ describe('release v3.5.0', function () {
 
   it('snapshot stored state', async function () {
     this.storedState = await getStoredState(this);
+    this.activeCoverBefore = await getActiveCover(this.cover, this.pool);
   });
 
   it('collect storage data before the upgrade', async function () {
@@ -338,6 +360,12 @@ describe('release v3.5.0', function () {
       upgradeContract(ContractIndexes.C_GOVERNOR, Governor),
       upgradeContract(ContractIndexes.C_SAFE_TRACKER, SafeTracker),
       upgradeContract(ContractIndexes.C_SWAP_OPERATOR, SwapOperator),
+      // recalculateActiveCoverInAsset is public on the old Cover, so a call before the upgrade can store a wrong total
+      ...(await getCoverAssetIds(this.pool)).map(assetId => ({
+        target: this.cover,
+        value: 0n,
+        data: this.cover.interface.encodeFunctionData('recalculateActiveCoverInAsset', [assetId]),
+      })),
     ];
 
     console.log(
@@ -352,6 +380,21 @@ describe('release v3.5.0', function () {
   it('upgrade leaves stored state unchanged', async function () {
     const expected = { ...this.storedState, proposalCount: this.storedState.proposalCount + 1 };
     expect(await getStoredState(this)).to.deep.equal(expected);
+  });
+
+  it('upgrade recalculates active cover to the rolled over pre-upgrade totals', async function () {
+    const currentBucketId = BigInt(await time.latest()) / BUCKET_SIZE;
+    const activeCoverAfter = await getActiveCover(this.cover, this.pool);
+
+    expect(activeCoverAfter.map(({ assetId }) => assetId)).to.deep.equal(
+      this.activeCoverBefore.map(({ assetId }) => assetId),
+    );
+
+    for (const [i, before] of this.activeCoverBefore.entries()) {
+      const expected = await rollActiveCoverTo(this.cover, before, currentBucketId);
+      const actual = await rollActiveCoverTo(this.cover, activeCoverAfter[i], currentBucketId);
+      expect(actual, `cover asset ${before.assetId}`).to.equal(expected);
+    }
   });
 
   it('upgrade keeps the SafeTracker and SwapOperator storage', async function () {
@@ -542,10 +585,8 @@ describe('release v3.5.0', function () {
   it('recalculating active cover counts the furthest bucket', async function () {
     const [assetId] = await getCoverAssetIds(this.pool);
     const furthestBucketId = BigInt(await time.latest()) / BUCKET_SIZE + FURTHEST_BUCKET_OFFSET;
-    const abiCoder = AbiCoder.defaultAbiCoder();
-    const assetSlot = keccak256(abiCoder.encode(['uint256', 'uint256'], [assetId, COVER_EXPIRATION_BUCKETS_SLOT]));
-    const furthestBucketSlot = keccak256(abiCoder.encode(['uint256', 'bytes32'], [furthestBucketId, assetSlot]));
-    const bucketAmount = BigInt(await ethers.provider.getStorage(this.cover.target, furthestBucketSlot));
+    const furthestBucketSlot = getExpirationBucketSlot(assetId, furthestBucketId);
+    const bucketAmount = await getExpirationBucketAmount(this.cover, assetId, furthestBucketId);
 
     await this.cover.updateTotalActiveCoverAmount(assetId);
     const totalActiveCover = await this.cover.totalActiveCoverInAsset(assetId);

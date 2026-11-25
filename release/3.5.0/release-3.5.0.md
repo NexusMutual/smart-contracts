@@ -347,3 +347,16 @@ For every live redemption:
 * Before executing the swap, repeat the feed comparison, since the voting and timelock periods have passed.
 * Record `Pool.getPoolValueInEth()` right before and right after the swap. The difference must stay within 1% of the
   swapped value, the same check the release fork test makes. Investigate any larger difference before the next swap.
+
+### Admitting swappable Pool assets
+
+SwapOperator returns the swapped assets to the Pool before `Pool.clearSwapAssetAmount` clears the in-transit amount
+(`closeOrder`, `swapETHForEnzymeVaultShare`, `swapEnzymeVaultShareForAsset`). During the return transfer the Pool value
+counts the same value twice. The current assets have no transfer callbacks, so this window can't be observed.
+
+Before adding any asset to the Pool that can be swapped or paid out, check that it:
+
+* has no transfer hooks or callbacks to the sender, the receiver or third parties (e.g. ERC-777, ERC-1363, ERC-677
+  `transferAndCall`, rebasing or fee on transfer logic that calls out)
+* is not upgradeable, or is upgradeable only by a party trusted not to add such behaviour later
+* returns standard ABI encoded data from `balanceOf`, `transfer` and `transferFrom`

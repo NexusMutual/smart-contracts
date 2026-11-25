@@ -145,6 +145,26 @@ describe('balanceOf', function () {
     expect(balance).to.be.equal(expectedBalance);
   });
 
+  it('should treat a balanceOf with malformed return data as zero without affecting other assets', async function () {
+    const fixture = await loadFixture(setup);
+    const { pool, safeTracker, trackedAssetAggregator } = fixture.contracts;
+    const { weth } = fixture.tokens;
+    const { defaultSender } = fixture.accounts;
+
+    const shortReturnToken = await ethers.deployContract('STMockShortReturnToken');
+    await safeTracker.connect(defaultSender).addAsset(shortReturnToken, trackedAssetAggregator);
+    await safeTracker.connect(defaultSender).addAsset(weth, safeTracker);
+
+    await expect(safeTracker.getAssetBalance(shortReturnToken)).to.be.reverted;
+
+    const wethBalance = await weth.balanceOf(defaultSender.address);
+    const expectedBalance = (await getBaseBalance(fixture)) + wethBalance;
+
+    const balance = await safeTracker.balanceOf(pool.target);
+    expect(balance).to.be.equal(expectedBalance);
+    expect(await safeTracker.totalSupply()).to.be.equal(expectedBalance);
+  });
+
   it('should value an asset at zero if its aggregator reverts without affecting other assets', async function () {
     const fixture = await loadFixture(setup);
     const { pool, safeTracker } = fixture.contracts;

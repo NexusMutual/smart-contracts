@@ -112,6 +112,13 @@ contract SafeTracker is ISafeTracker, RegistryAware, ReentrancyGuard {
     return assets;
   }
 
+  /**
+  * @dev Returns the safe's balance of a tracked asset
+  */
+  function getAssetBalance(address assetAddress) external view returns (uint) {
+    return IERC20(assetAddress).balanceOf(safe);
+  }
+
   function getAssetId(address assetAddress) public view returns (uint) {
 
     uint assetCount = assets.length;
@@ -310,8 +317,9 @@ contract SafeTracker is ISafeTracker, RegistryAware, ReentrancyGuard {
       address assetAddress = asset.assetAddress;
       uint assetBalance;
 
+      // external self-call so that malformed balanceOf return data is caught as well
       if (assetAddress.code.length != 0) {
-        try IERC20(assetAddress).balanceOf(safe) returns (uint balance) {
+        try this.getAssetBalance(assetAddress) returns (uint balance) {
           assetBalance = balance;
         } catch {
           // If balanceOf reverts consider it 0

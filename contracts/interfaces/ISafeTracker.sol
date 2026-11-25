@@ -31,6 +31,8 @@ interface ISafeTracker is IERC20Metadata {
 
   function getAssets() external view returns (SafeAsset[] memory);
 
+  function getAssetBalance(address assetAddress) external view returns (uint);
+
   function getAssetId(address assetAddress) external view returns (uint);
 
   function getEthForAsset(address assetAddress, uint amount) external view returns (uint);

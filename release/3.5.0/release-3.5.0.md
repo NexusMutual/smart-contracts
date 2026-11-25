@@ -328,3 +328,22 @@ ENABLE_OPTIMIZER=1 npx hardhat verify --network mainnet \
   $(jq -r '.Registry.constructorArgs | .[]' release/3.5.0/config/deployments.json | xargs -I {} echo '"{}"' | xargs) \
   --contract contracts/modules/governance/Registry.sol:Registry
 ```
+
+## Operations
+
+### Enzyme vault share redemptions (weETH and other assets)
+
+`swapRequest.toAmount` only bounds the amount of the output asset received, not the ETH value the Pool counts.
+The value is preserved only if the Pool's Enzyme vault share oracle, Enzyme's internal valuation (Redstone for weETH)
+and the Pool's oracle for the output asset (Chainlink weETH/ETH) agree. Divergence between them shifts the Pool value by
+the divergence percentage on the swapped amount.
+
+For every live redemption:
+
+* Before submitting the swap request proposal, compare the weETH/ETH rate of the Chainlink feed used by the Pool with
+  the Redstone weETH/ETH feed used by Enzyme. Don't propose if they diverge by more than the accepted slippage.
+* Derive `toAmount` from `Pool.getEthForAsset(enzymeVault, fromAmount)` converted to the output asset with
+  `Pool.getEthForAsset(outputAsset, 1 unit)`, minus the accepted slippage (the fork test uses 1%).
+* Before executing the swap, repeat the feed comparison, since the voting and timelock periods have passed.
+* Record `Pool.getPoolValueInEth()` right before and right after the swap. The difference must stay within 1% of the
+  swapped value, the same check the release fork test makes. Investigate any larger difference before the next swap.

@@ -25,7 +25,6 @@
 
 #### StakingPool.sol
 
-* Find this salt first: Cover's constructor args need its address. Add `expectedAddress` and `salt` to this entry in `deployments.json`, then replace `<StakingPool expectedAddress>` in Cover's `constructorArgs`.
 * Constructor Params
   * _stakingNFT = `0xcafea508a477D94c502c253A58239fb8F948e97f`
   * _token = `0xd7c49CEE7E9188cCa6AD8FF264C1DA2e69D4Cf3B`
@@ -34,8 +33,8 @@
   * _master = `0x01BFd82675DBCc7762C84019cA518e701C0cD07e`
   * _stakingProducts = `0xcafea573fBd815B5f59e8049E71E554bde3477E4`
 * Address brute force command
-  * Address: TBD
-  * Salt: TBD
+  * Address: `0xcafeabFC0a4A6D30c8549A70E2c00e54E463a1aA`
+  * Salt: 10515765
 ```bash
 ENABLE_OPTIMIZER=1 node scripts/create2/find-salt.js \
   -t cafea \
@@ -65,11 +64,11 @@ ENABLE_OPTIMIZER=1 npx hardhat verify --network mainnet \
 
 * Constructor Params
   * _registry = `0xcafea2c575550512582090AA06d0a069E7236b9e`
-  * _stakingPoolImplementation = the StakingPool address above (TBD)
+  * _stakingPoolImplementation = `0xcafeabFC0a4A6D30c8549A70E2c00e54E463a1aA`
   * _verifyingAddress = `0xcafeac0fF5dA0A2777d915531bfA6B29d282Ee62`
 * Address brute force command
-  * Address: TBD
-  * Salt: TBD
+  * Address: `0xcafeaDAB0d318ae5129D230F25f8b740bF812B8e`
+  * Salt: 17236832
 ```bash
 ENABLE_OPTIMIZER=1 node scripts/create2/find-salt.js \
   -t cafea \
@@ -100,8 +99,8 @@ ENABLE_OPTIMIZER=1 npx hardhat verify --network mainnet \
 * Constructor Params
   * _registry = `0xcafea2c575550512582090AA06d0a069E7236b9e`
 * Address brute force command
-  * Address: TBD
-  * Salt: TBD
+  * Address: `0xcafeaAcB2207FdaaE105Dda9A669Aaf7aC61BB7E`
+  * Salt: 49349988
 ```bash
 ENABLE_OPTIMIZER=1 node scripts/create2/find-salt.js \
   -t cafea \
@@ -132,8 +131,8 @@ ENABLE_OPTIMIZER=1 npx hardhat verify --network mainnet \
 * Constructor Params
   * _registry = `0xcafea2c575550512582090AA06d0a069E7236b9e`
 * Address brute force command
-  * Address: TBD
-  * Salt: TBD
+  * Address: `0xcafea0176e125b0D10B9c01417822ce5C4E91A47`
+  * Salt: 37383375
 ```bash
 ENABLE_OPTIMIZER=1 node scripts/create2/find-salt.js \
   -t cafea \
@@ -164,8 +163,8 @@ ENABLE_OPTIMIZER=1 npx hardhat verify --network mainnet \
 * Constructor Params
   * _registry = `0xcafea2c575550512582090AA06d0a069E7236b9e`
 * Address brute force command
-  * Address: TBD
-  * Salt: TBD
+  * Address: `0xcafeabc4E6892053E5AD816eDb3D0f4d0cD6Fe91`
+  * Salt: 150992600
 ```bash
 ENABLE_OPTIMIZER=1 node scripts/create2/find-salt.js \
   -t cafea \
@@ -201,8 +200,8 @@ ENABLE_OPTIMIZER=1 npx hardhat verify --network mainnet \
   * _aweth = `0x4d5F47FA6A74757f35C14fD3a6Ef8E3C9BC514E8`
   * _debtUsdc = `0x72E95b8931767C79bA4EeE721354d6E99a61D004`
 * Address brute force command
-  * Address: TBD
-  * Salt: TBD
+  * Address: `0xcafeaB1Fa6A87ecE2AbF646Daa7fa749A06e1200`
+  * Salt: 51974216
 ```bash
 ENABLE_OPTIMIZER=1 node scripts/create2/find-salt.js \
   -t cafea \
@@ -236,8 +235,8 @@ ENABLE_OPTIMIZER=1 npx hardhat verify --network mainnet \
   * _enzymeV4VaultProxyAddress = `0x27F23c710dD3d878FE9393d93465FeD1302f2EbD`
   * _weth = `0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2`
 * Address brute force command
-  * Address: TBD
-  * Salt: TBD
+  * Address: `0xcafea2aFfacB0B0d6ec94377E5c7dBaC2bbfa91d`
+  * Salt: 65741081
 ```bash
 ENABLE_OPTIMIZER=1 node scripts/create2/find-salt.js \
   -t cafea \
@@ -269,8 +268,8 @@ ENABLE_OPTIMIZER=1 npx hardhat verify --network mainnet \
   * _navOracle = `0x7844441f13C61CBD3d297F5d2D7fcaBf17f0b843`
   * _ethUsdAggregator = `0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419`
 * Address brute force command
-  * Address: TBD
-  * Salt: TBD
+  * Address: `0xcafea4CeCbE0aF48E013Ce1fc3332c8e29e5b23f`
+  * Salt: 264587111
 ```bash
 ENABLE_OPTIMIZER=1 node scripts/create2/find-salt.js \
   -t cafea \
@@ -302,8 +301,8 @@ ENABLE_OPTIMIZER=1 npx hardhat verify --network mainnet \
   * _verifyingAddress = `0xcafea2c575550512582090AA06d0a069E7236b9e`
   * _master = `0x01BFd82675DBCc7762C84019cA518e701C0cD07e`
 * Address brute force command
-  * Address: TBD
-  * Salt: TBD
+  * Address: `0xcafea1b8A2304f41B32A837bDd1CE7407523BD9c`
+  * Salt: 95860411
 ```bash
 ENABLE_OPTIMIZER=1 node scripts/create2/find-salt.js \
   -t cafea \

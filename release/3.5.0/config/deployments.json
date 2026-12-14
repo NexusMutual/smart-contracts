@@ -1,5 +1,7 @@
 {
   "StakingPool": {
+    "expectedAddress": "0xcafeabFC0a4A6D30c8549A70E2c00e54E463a1aA",
+    "salt": 10515765,
     "constructorArgs": [
       "0xcafea508a477D94c502c253A58239fb8F948e97f",
       "0xd7c49CEE7E9188cCa6AD8FF264C1DA2e69D4Cf3B",
@@ -10,28 +12,38 @@
     ]
   },
   "Cover": {
+    "expectedAddress": "0xcafeaDAB0d318ae5129D230F25f8b740bF812B8e",
+    "salt": 17236832,
     "constructorArgs": [
       "0xcafea2c575550512582090AA06d0a069E7236b9e",
-      "<StakingPool expectedAddress>",
+      "0xcafeabFC0a4A6D30c8549A70E2c00e54E463a1aA",
       "0xcafeac0fF5dA0A2777d915531bfA6B29d282Ee62"
     ]
   },
   "Claims": {
+    "expectedAddress": "0xcafeaAcB2207FdaaE105Dda9A669Aaf7aC61BB7E",
+    "salt": 49349988,
     "constructorArgs": [
       "0xcafea2c575550512582090AA06d0a069E7236b9e"
     ]
   },
   "TokenController": {
+    "expectedAddress": "0xcafea0176e125b0D10B9c01417822ce5C4E91A47",
+    "salt": 37383375,
     "constructorArgs": [
       "0xcafea2c575550512582090AA06d0a069E7236b9e"
     ]
   },
   "Governor": {
+    "expectedAddress": "0xcafeabc4E6892053E5AD816eDb3D0f4d0cD6Fe91",
+    "salt": 150992600,
     "constructorArgs": [
       "0xcafea2c575550512582090AA06d0a069E7236b9e"
     ]
   },
   "SafeTracker": {
+    "expectedAddress": "0xcafeaB1Fa6A87ecE2AbF646Daa7fa749A06e1200",
+    "salt": 51974216,
     "constructorArgs": [
       "0xcafea2c575550512582090AA06d0a069E7236b9e",
       "25000000000000",
@@ -42,6 +54,8 @@
     ]
   },
   "SwapOperator": {
+    "expectedAddress": "0xcafea2aFfacB0B0d6ec94377E5c7dBaC2bbfa91d",
+    "salt": 65741081,
     "constructorArgs": [
       "0xcafea2c575550512582090AA06d0a069E7236b9e",
       "0x9008D19f58AAbD9eD0D60971565AA8510560ab41",
@@ -50,12 +64,16 @@
     ]
   },
   "AggregatorReUSDe": {
+    "expectedAddress": "0xcafea4CeCbE0aF48E013Ce1fc3332c8e29e5b23f",
+    "salt": 264587111,
     "constructorArgs": [
       "0x7844441f13C61CBD3d297F5d2D7fcaBf17f0b843",
       "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419"
     ]
   },
   "Registry": {
+    "expectedAddress": "0xcafea1b8A2304f41B32A837bDd1CE7407523BD9c",
+    "salt": 95860411,
     "constructorArgs": [
       "0xcafea2c575550512582090AA06d0a069E7236b9e",
       "0x01BFd82675DBCc7762C84019cA518e701C0cD07e"

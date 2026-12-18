@@ -15,4 +15,5 @@ interface ITokenControllerErrors {
   error OnlyStakingPool();
   error MemberBalanceNotZero();
   error MemberHasStakingPools();
+  error InvalidNewOperatorAddress();
 }

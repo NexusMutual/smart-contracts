@@ -4,7 +4,7 @@ const { expect } = require('chai');
 
 const setup = require('./setup');
 
-const { Choice } = nexus.constants;
+const { Choice, ProposalStatus } = nexus.constants;
 
 async function executeABProposalSetup() {
   const fixture = await loadFixture(setup);
@@ -130,6 +130,89 @@ describe('execute', () => {
     );
   });
 
+  it('reverts if a proposal call re-enters execute for the same proposal', async () => {
+    const fixture = await loadFixture(setup);
+    const { governor, registry, accounts, constants, createABProposal } = fixture;
+    const { TIMELOCK_PERIOD, VOTING_PERIOD } = constants;
+    const [abMember] = accounts.advisoryBoardMembers;
+    const [recipient] = accounts.nonMembers;
+
+    // an AB seat held by a contract that calls execute again when the proposal calls it
+    const exploiter = await ethers.deployContract('ReentrancyExploiter');
+    await registry.setMember(exploiter.target);
+    await registry.setAdvisoryBoardMember(exploiter.target, 6);
+
+    const value = ethers.parseEther('1');
+    const proposalId = await createABProposal([
+      { target: recipient.address, value, data: '0x' },
+      { target: exploiter.target, value: 0, data: '0x' },
+    ]);
+    const executeData = governor.interface.encodeFunctionData('execute', [proposalId]);
+    await exploiter.setReentrancyParams(governor.target, 0, executeData);
+
+    await governor.connect(accounts.advisoryBoardMembers[0]).vote(proposalId, Choice.For);
+    await governor.connect(accounts.advisoryBoardMembers[1]).vote(proposalId, Choice.For);
+    await governor.connect(accounts.advisoryBoardMembers[2]).vote(proposalId, Choice.For);
+    await time.increase(VOTING_PERIOD + TIMELOCK_PERIOD);
+
+    // enough ETH for the payment to run twice
+    await expect(governor.connect(abMember).execute(proposalId, { value: value * 2n })) //
+      .to.be.revertedWithCustomError(governor, 'ReentrantCall');
+  });
+
+  it('reverts if a proposal call re-enters execute for another proposal', async () => {
+    const fixture = await loadFixture(setup);
+    const { governor, registry, accounts, constants, createABProposal } = fixture;
+    const { TIMELOCK_PERIOD, VOTING_PERIOD } = constants;
+    const [abMember] = accounts.advisoryBoardMembers;
+
+    // an AB seat held by a contract that calls execute when the proposal calls it
+    const exploiter = await ethers.deployContract('ReentrancyExploiter');
+    await registry.setMember(exploiter.target);
+    await registry.setAdvisoryBoardMember(exploiter.target, 6);
+
+    const proposalId = await createABProposal([{ target: exploiter.target, value: 0, data: '0x' }]);
+    const otherProposalId = await createABProposal();
+    const executeData = governor.interface.encodeFunctionData('execute', [otherProposalId]);
+    await exploiter.setReentrancyParams(governor.target, 0, executeData);
+
+    for (const id of [proposalId, otherProposalId]) {
+      await governor.connect(accounts.advisoryBoardMembers[0]).vote(id, Choice.For);
+      await governor.connect(accounts.advisoryBoardMembers[1]).vote(id, Choice.For);
+      await governor.connect(accounts.advisoryBoardMembers[2]).vote(id, Choice.For);
+    }
+    await time.increase(VOTING_PERIOD + TIMELOCK_PERIOD);
+
+    // the other proposal is approved too, but can't run in the middle of this one
+    await expect(governor.connect(abMember).execute(proposalId)) //
+      .to.be.revertedWithCustomError(governor, 'ReentrantCall');
+  });
+
+  it('reverts if a proposal call cancels the running proposal', async () => {
+    const fixture = await loadFixture(setup);
+    const { governor, registry, accounts, constants, createABProposal } = fixture;
+    const { TIMELOCK_PERIOD, VOTING_PERIOD } = constants;
+    const [abMember] = accounts.advisoryBoardMembers;
+
+    // an AB seat held by a contract that calls cancel when the proposal calls it
+    const exploiter = await ethers.deployContract('ReentrancyExploiter');
+    await registry.setMember(exploiter.target);
+    await registry.setAdvisoryBoardMember(exploiter.target, 6);
+
+    const proposalId = await createABProposal([{ target: exploiter.target, value: 0, data: '0x' }]);
+    const cancelData = governor.interface.encodeFunctionData('cancel', [proposalId]);
+    await exploiter.setReentrancyParams(governor.target, 0, cancelData);
+
+    await governor.connect(accounts.advisoryBoardMembers[0]).vote(proposalId, Choice.For);
+    await governor.connect(accounts.advisoryBoardMembers[1]).vote(proposalId, Choice.For);
+    await governor.connect(accounts.advisoryBoardMembers[2]).vote(proposalId, Choice.For);
+    await time.increase(VOTING_PERIOD + TIMELOCK_PERIOD);
+
+    // the proposal is marked executed before its calls run
+    await expect(governor.connect(abMember).execute(proposalId)) //
+      .to.be.revertedWithCustomError(governor, 'ProposalAlreadyExecuted');
+  });
+
   it('reverts with transaction index on failure', async () => {
     const fixture = await loadFixture(setup);
     const { governor, accounts, constants } = fixture;
@@ -250,6 +333,36 @@ describe('execute', () => {
       .withArgs(value)
       .to.emit(tokenController, 'ExampleFunctionYCalledWith')
       .withArgs(msgValue, flag);
+  });
+
+  it('executes several proposals in one multicall', async () => {
+    const fixture = await loadFixture(setup);
+    const { governor, accounts, constants, createABProposal } = fixture;
+    const { TIMELOCK_PERIOD, VOTING_PERIOD } = constants;
+    const [abMember] = accounts.advisoryBoardMembers;
+
+    const proposalId = await createABProposal();
+    const otherProposalId = await createABProposal();
+
+    for (const id of [proposalId, otherProposalId]) {
+      await governor.connect(accounts.advisoryBoardMembers[0]).vote(id, Choice.For);
+      await governor.connect(accounts.advisoryBoardMembers[1]).vote(id, Choice.For);
+      await governor.connect(accounts.advisoryBoardMembers[2]).vote(id, Choice.For);
+    }
+    await time.increase(VOTING_PERIOD + TIMELOCK_PERIOD);
+
+    // the reentrancy lock is released after each execute
+    const executeCalls = [proposalId, otherProposalId].map(id =>
+      governor.interface.encodeFunctionData('execute', [id]),
+    );
+    await expect(governor.connect(abMember).multicall(executeCalls))
+      .to.emit(governor, 'ProposalExecuted')
+      .withArgs(proposalId)
+      .to.emit(governor, 'ProposalExecuted')
+      .withArgs(otherProposalId);
+
+    expect((await governor.getProposal(proposalId)).status).to.be.equal(ProposalStatus.Executed);
+    expect((await governor.getProposal(otherProposalId)).status).to.be.equal(ProposalStatus.Executed);
   });
 
   it('reverts if target is not a contract when data is provided', async () => {

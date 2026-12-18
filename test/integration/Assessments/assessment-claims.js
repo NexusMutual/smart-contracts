@@ -488,6 +488,51 @@ describe('Assessments / Claims', function () {
     expect(balanceAfter - balanceBefore).to.equal(claimDeposit);
   });
 
+  it('ETH claim turned from DRAW to ACCEPTED by governance - deposit returned once', async function () {
+    const coverId = await createCover(this.cover, this.claimant, {
+      coverAsset: PoolAsset.ETH,
+      amount: ethers.parseEther('0.8'),
+    });
+
+    await setNextBlockBaseFeePerGas(0);
+    const claimId = await this.claims.getClaimsCount();
+    const claimDeposit = await this.claims.CLAIM_DEPOSIT_IN_ETH();
+    const claimAmount = ethers.parseEther('0.3');
+
+    await this.claims
+      .connect(this.claimant)
+      .submitClaim(coverId, claimAmount, ethers.solidityPackedKeccak256(['string'], ['DRAW claim proof']), {
+        value: claimDeposit,
+        gasPrice: 0,
+      });
+
+    // cast equal votes for draw (2 accept, 2 deny)
+    const ipfsFor = ethers.solidityPackedKeccak256(['string'], ['accept']);
+    const ipfsAgainst = ethers.solidityPackedKeccak256(['string'], ['deny']);
+
+    await this.assessments.connect(this.assessors[0]).castVote(claimId, true, ipfsFor);
+    await this.assessments.connect(this.assessors[1]).castVote(claimId, true, ipfsFor);
+    await this.assessments.connect(this.assessors[2]).castVote(claimId, false, ipfsAgainst);
+    await this.assessments.connect(this.assessors[3]).castVote(claimId, false, ipfsAgainst);
+
+    // finalize as draw and retrieve the deposit
+    const assessment = await this.assessments.getAssessment(claimId);
+    await time.increaseTo(assessment.votingEnd + assessment.cooldownPeriod + daysToSeconds(1));
+    await this.claims.connect(this.claimant).retrieveDeposit(claimId, { gasPrice: 0 });
+
+    // governance undoes a deny vote, so the claim is accepted
+    const denyingAssessorId = await fixture.contracts.registry.getMemberId(this.assessors[3].address);
+    await this.assessments.undoVotes(denyingAssessorId, [claimId]);
+    expect((await this.claims.getClaimDetails(claimId)).outcome).to.equal(AssessmentOutcome.Accepted);
+
+    const balanceBefore = await ethers.provider.getBalance(this.claimant.address);
+    await this.claims.connect(this.claimant).redeemClaimPayout(claimId, { gasPrice: 0 });
+    const balanceAfter = await ethers.provider.getBalance(this.claimant.address);
+
+    // the payout only, the deposit came back during the draw
+    expect(balanceAfter - balanceBefore).to.equal(claimAmount);
+  });
+
   it('ETH claim with redemption period expiry - no redemption after deadline', async function () {
     const coverId = await createCover(this.cover, this.claimant, {
       coverAsset: PoolAsset.ETH,

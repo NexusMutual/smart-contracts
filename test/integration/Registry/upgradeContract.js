@@ -1,9 +1,11 @@
-const { ethers } = require('hardhat');
+const { ethers, nexus } = require('hardhat');
 const { expect } = require('chai');
 const { loadFixture } = require('@nomicfoundation/hardhat-network-helpers');
 
 const setup = require('../setup');
 const { executeGovernorProposal } = require('../utils');
+
+const { ContractIndexes } = nexus.constants;
 
 const NEW_INDEX = 1n << 17n;
 
@@ -23,6 +25,28 @@ describe('upgradeContract', function () {
 
     const proposeTx = executeGovernorProposal(governor, advisoryBoardMembers, [upgradeContractTx]);
     await expect(proposeTx).to.be.revertedWithCustomError(registry, 'ContractDoesNotExist');
+  });
+
+  it('should revert when upgrading the Governor to an address with no code', async function () {
+    const fixture = await loadFixture(setup);
+    const { registry, governor } = fixture.contracts;
+    const { advisoryBoardMembers } = fixture.accounts;
+    const [EOA] = fixture.accounts.nonMembers;
+
+    const governorProxy = await ethers.getContractAt('UpgradeableProxy', governor.target);
+    const governorImplementation = await governorProxy.implementation();
+
+    const upgradeContractTx = {
+      target: registry.target,
+      value: 0,
+      data: registry.interface.encodeFunctionData('upgradeContract', [ContractIndexes.C_GOVERNOR, EOA.address]),
+    };
+
+    // a codeless Governor would make every proposal a no-op, so governance could never fix it
+    const proposeTx = executeGovernorProposal(governor, advisoryBoardMembers, [upgradeContractTx]);
+    await expect(proposeTx).to.be.revertedWithCustomError(registry, 'InvalidContractAddress');
+
+    expect(await governorProxy.implementation()).to.be.equal(governorImplementation);
   });
 
   it('should revert when upgrading non-proxy contract', async function () {

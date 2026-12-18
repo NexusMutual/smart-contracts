@@ -11,6 +11,7 @@ const { setup } = require('./setup');
 const { signJoinMessage } = nexus.signing;
 const { PauseTypes } = nexus.constants;
 const { toBytes2 } = nexus.helpers;
+const { ZeroAddress } = ethers;
 const JOINING_FEE = ethers.parseEther('0.002');
 
 describe('switch', () => {
@@ -80,6 +81,31 @@ describe('switch', () => {
 
     await expect(registry.connect(alice).switchTo(alice)) // attempt switch
       .to.be.revertedWithCustomError(registry, 'AlreadyMember');
+  });
+
+  it('should prevent switching to the zero address', async () => {
+    const { registry, kycAuth, alice } = await loadFixture(setup);
+
+    const signature = await signJoinMessage(kycAuth, alice, registry);
+    await registry.connect(alice).join(alice, signature, { value: JOINING_FEE });
+
+    await expect(registry.connect(alice).switchTo(ZeroAddress)) // attempt switch
+      .to.be.revertedWithCustomError(registry, 'InvalidAddress');
+  });
+
+  it('should prevent switchFor to the zero address', async () => {
+    const { registry, master, kycAuth, alice } = await loadFixture(setup);
+
+    const signature = await signJoinMessage(kycAuth, alice, registry);
+    await registry.connect(alice).join(alice, signature, { value: JOINING_FEE });
+
+    const memberRolesAddress = await master.getLatestAddress(toBytes2('MR'));
+    await impersonateAccount(memberRolesAddress);
+    const memberRolesSigner = await ethers.getSigner(memberRolesAddress);
+
+    await setNextBlockBaseFeePerGas(0);
+    await expect(registry.connect(memberRolesSigner).switchFor(alice, ZeroAddress, { gasPrice: 0 })) // attempt switch
+      .to.be.revertedWithCustomError(registry, 'InvalidAddress');
   });
 
   it('should allow switchFor calls only from MR', async () => {

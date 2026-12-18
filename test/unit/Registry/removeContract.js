@@ -23,6 +23,12 @@ describe('removeContract', () => {
       .to.be.revertedWithCustomError(registry, 'ContractDoesNotExist');
   });
 
+  it('should revert when removing the governor', async () => {
+    const { registry, governor } = await loadFixture(setup);
+    await expect(registry.connect(governor).removeContract(ContractIndexes.C_GOVERNOR)) //
+      .to.be.revertedWithCustomError(registry, 'InvalidContractIndex');
+  });
+
   it('should successfully remove a proxy contract', async () => {
     const { registry, governor, pool } = await loadFixture(setup);
 

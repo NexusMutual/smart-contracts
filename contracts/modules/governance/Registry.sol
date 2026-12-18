@@ -125,7 +125,10 @@ contract Registry is IRegistry, EIP712 {
     require(wasAddressUsedForJoining[member] == false, AddressAlreadyUsedForJoining());
     require(msg.value == JOIN_FEE, InvalidJoinFee());
 
-    (bool success, ) = payable(contracts[C_POOL].addr).call{value: JOIN_FEE}("");
+    address pool = contracts[C_POOL].addr;
+    require(pool.code.length != 0, ContractDoesNotExist());
+
+    (bool success, ) = payable(pool).call{value: JOIN_FEE}("");
     require(success, FeeTransferFailed());
 
     bytes memory message = abi.encode(JOIN_TYPEHASH, member);
@@ -153,9 +156,11 @@ contract Registry is IRegistry, EIP712 {
   }
 
   function _switch(address from, address to, bool includeNxmTokens) internal {
+
     uint memberId = memberIds[from];
     require(memberId != 0, NotMember());
     require(memberIds[to] == 0, AlreadyMember());
+    require(to != address(0), InvalidAddress());
 
     delete memberIds[from];
     memberIds[to] = memberId;
@@ -289,6 +294,7 @@ contract Registry is IRegistry, EIP712 {
     Contract memory _contract = contracts[index];
     require(_contract.addr != address(0), ContractDoesNotExist());
     require(_contract.isProxy, ContractIsNotProxy());
+    require(implementation.code.length != 0, InvalidContractAddress());
 
     UpgradeableProxy proxy = UpgradeableProxy(payable(_contract.addr));
     proxy.upgradeTo(implementation);
@@ -304,6 +310,7 @@ contract Registry is IRegistry, EIP712 {
     require(isValidContractIndex(index), InvalidContractIndex());
     require(contractAddress != address(0), InvalidContractAddress());
     require(contracts[index].addr == address(0), ContractAlreadyExists());
+    require(contractIndexes[contractAddress] == 0, ContractAlreadyExists());
     require(!isProxy || UpgradeableProxy(payable(contractAddress)).proxyOwner() == address(this), NotProxyOwner());
 
     contracts[index] = Contract({addr: contractAddress, isProxy: isProxy});
@@ -313,6 +320,9 @@ contract Registry is IRegistry, EIP712 {
   }
 
   function removeContract(uint index) external onlyGovernor {
+
+    require(index != C_GOVERNOR, InvalidContractIndex());
+
     Contract memory _contract = contracts[index];
     require(_contract.addr != address(0), ContractDoesNotExist());
 
